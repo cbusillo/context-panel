@@ -84,6 +84,7 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
     public let trigger: Trigger
     /// The soonest known reset expiry.
     public let expiresAt: Date?
+    let availableCount: Int
     /// Net usable points gained by applying now; nil when it can't be judged.
     public let value: Double?
     public private(set) var recommended: Bool
@@ -276,6 +277,7 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
         self.provider = provider
         label = account.metadata.label
         expiresAt = soonest
+        availableCount = banked.availableCount
         unrecognizedKind = unrecognized
         self.trigger = trigger
         self.value = value

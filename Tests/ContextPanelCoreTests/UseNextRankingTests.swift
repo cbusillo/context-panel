@@ -1304,7 +1304,8 @@ func sharedLaunchMergeKeepsDistinctEventsAndAcknowledgesOnlyTheRetainedObservati
     let plan = LimitWarningNotificationCommitPlan(currentState: first.state, targetState: again.state, snapshot: snapshot,
                                                   settings: settings, resetNotices: [notice])
     #expect(plan.persistedState == first.state)
-    let ended = LimitWarningEvaluator.evaluate(settings: settings, state: first.state, snapshot: snapshot, now: rankNow)
+    let ended = LimitWarningEvaluator.evaluate(settings: settings, state: first.state, snapshot: snapshot,
+                                               now: try #require(notice.expiresAt))
     #expect(ended.state.records.isEmpty)
 }
 
