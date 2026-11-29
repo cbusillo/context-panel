@@ -460,7 +460,7 @@ public struct LimitWarningNotificationCommitPlan: Equatable, Sendable {
             using: snapshot,
             settings: settings,
             prunesMissingLanes: prunesMissingLanes,
-            keeping: Set(resetNotices.map(LimitWarningEvaluator.laneID))
+            keeping: LimitWarningEvaluator.deliveredResetLanes(for: resetNotices)
         )
     }
 
@@ -521,7 +521,7 @@ public enum LimitWarningEvaluator {
 
         var nextState = state
         var events: [LimitWarningEvent] = []
-        let currentLaneIDs = laneIDs(snapshot: snapshot, resetNotices: resetNotices)
+        let currentLaneIDs = Set(snapshot.mainLimitSummaries.map(\.id)).union(deliveredResetLanes(for: resetNotices))
         let staleLaneIDs = nextState.records
             .map(\.laneID)
             .filter { !currentLaneIDs.contains($0) }
@@ -570,9 +570,12 @@ public enum LimitWarningEvaluator {
         // A final-day reminder and a later apply-now recommendation have separate delivery records.
         for notice in resetNotices {
             guard let line = notice.noticeLine else { continue }
-            let event = LimitWarningEvent(laneID: laneID(notice), provider: notice.provider, window: .weekly,
+            let event = LimitWarningEvent(laneID: notice.notificationLaneID, provider: notice.provider, window: .weekly,
                 thresholdPercentRemaining: settings.thresholdPercentRemaining, capacityRatio: 0, remaining: nil, limit: nil,
                 resetsAt: notice.expiresAt, accountCount: 1, resetPrompt: line, resetDetail: notice.detail)
+            // Receiving the stronger advice also covers a later heads-up about the same expiry.
+            if !notice.recommended, !shouldNotify(existing: nextState.record(for: notice.applyLaneID),
+                                                  settings: settings, resetIdentity: event.resetIdentity) { continue }
             guard shouldNotify(existing: nextState.record(for: event.laneID), settings: settings,
                                resetIdentity: event.resetIdentity) else { continue }
             events.append(event)
@@ -583,13 +586,14 @@ public enum LimitWarningEvaluator {
         return (events.sorted { $0.capacityRatio < $1.capacityRatio }, nextState)
     }
 
-    /// Every lane that can notify now: main limits and banked-reset advice.
+    /// Keep only the current advice in the pending notification queue.
     public static func laneIDs(snapshot: UsageSnapshot, resetNotices: [ResetAssessment]) -> Set<String> {
-        Set(snapshot.mainLimitSummaries.map(\.id) + resetNotices.map(laneID))
+        Set(snapshot.mainLimitSummaries.map(\.id) + resetNotices.map(\.notificationLaneID))
     }
 
-    static func laneID(_ notice: ResetAssessment) -> String {
-        "reset-\(notice.recommended ? "apply" : "use-first"):\(notice.accountID)"
+    /// Retain delivery history for both stages while the offer has active advice.
+    fileprivate static func deliveredResetLanes(for notices: [ResetAssessment]) -> Set<String> {
+        Set(notices.filter { $0.noticeLine != nil }.flatMap { [$0.reminderLaneID, $0.applyLaneID] })
     }
 
     public static func recoveryCapacityRatio(for settings: LimitWarningSettings) -> Double {
@@ -610,4 +614,10 @@ public enum LimitWarningEvaluator {
         }
         return false
     }
+}
+
+private extension ResetAssessment {
+    var reminderLaneID: String { "reset-use-first:\(accountID)" }
+    var applyLaneID: String { "reset-apply:\(accountID)" }
+    var notificationLaneID: String { recommended ? applyLaneID : reminderLaneID }
 }

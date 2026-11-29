@@ -904,8 +904,9 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
   after that lead passes, the target uses the actual expiry. When a target cannot
   be met, the panel does not promise a depletion time. In the final 24 hours,
   the panel and agent report give the expiry deadline. Agents keep following
-  Use next, including its cushion for personal use. If the account runs out
-  and the provider needs its reset, the panel can recommend applying it then.
+  Use next, including its cushion for personal use. An empty account can use
+  a worthwhile reset as soon as the provider needs it or the account has
+  reached its depletion target for an expiring reset.
   In the final hour it can also recommend a worthwhile partial reset while
   other quota remains. Eligibility, reset value and earlier-expiring credits
   still govern that recommendation. Only the Director applies a reset.

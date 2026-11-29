@@ -217,7 +217,8 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
         let toUseFirst = coveredLeft - Self.openAIApplicableBelow + 1
         let warnFrom = soonest.map(Self.warningDate)
         let expiring = plan?.bankedResetExpiresAt != nil || warnFrom.map { now >= $0 } == true
-        let trigger: Trigger = left <= 0 && needsReset ? .outOfQuota : expiring ? .expiring : .notNeeded
+        // An empty account has no quota to spend first, and a valuable reset can lose value while waiting.
+        let trigger: Trigger = left <= 0 && (needsReset || expiring) ? .outOfQuota : expiring ? .expiring : .notNeeded
         // Claude's refill is valued at the measured pace, capped by what one account can spend; an unmeasured pace uses the cap.
         let claudeCap = Self.claudeRate(main: main, gate: account.fiveHourGate)
         let claudeSpendRate = provider == .anthropic ? forecast?.paceMeasured == true ? min(pace, claudeCap) : claudeCap : nil

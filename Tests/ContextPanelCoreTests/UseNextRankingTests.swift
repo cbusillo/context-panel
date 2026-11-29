@@ -915,11 +915,17 @@ func resetExpiryWarnsBeforeItRecommendsRedeeming(_ provider: Provider) throws {
         let quota = [expiring, usable].reduce(0.0) { $0 + 100 - Double($1.weeklyUsed!) }
         #expect(target * hoursLeft <= quota)
     }
-    // A slow provider can keep working on its sibling while the empty account's reset is still a day away.
-    let empty = Fixture(name: "empty", provider: provider, weeklyUsed: 100, bankedExpiryHours: [20])
+}
+
+@Test(arguments: [Provider.openAI, .anthropic])
+func emptyAccountCanRedeemBeforeItsExpiringResetLosesValue(_ provider: Provider) throws {
     let usable = Fixture(name: "usable", provider: provider, weeklyUsed: 0)
-    let assessment = try #require(overview([empty, usable]).accounts.first?.resetAssessment)
-    #expect(!assessment.recommended && assessment.noticeLine != nil)
+    let empty = Fixture(name: "empty", provider: provider, weeklyUsed: 100, resetHours: 36, burn: 0.5,
+                        bankedExpiryHours: [24])
+    let panel = overview([empty, usable])
+    #expect(panel.useNextRanking(provider: provider).forecast?.requiresBankedReset == false)
+    let advice = try #require(panel.accounts.first { $0.id == empty.id }?.resetAssessment)
+    #expect(advice.prompt != nil)
 }
 
 @Test(arguments: [Provider.openAI, .anthropic])
