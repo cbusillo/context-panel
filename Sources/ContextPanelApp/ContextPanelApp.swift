@@ -6336,14 +6336,7 @@ private struct AppLimitWarningNotificationService {
     ) -> LimitWarningState {
         var state = currentState
         for notification in notifications {
-            let event = notification.event
-            state.upsert(LimitWarningRecord(
-                laneID: event.laneID,
-                lastThresholdPercentRemaining: event.thresholdPercentRemaining,
-                lastNotifiedAt: notification.queuedAt,
-                lastCapacityRatio: event.capacityRatio,
-                resetIdentity: event.resetsAt.map { String(Int($0.timeIntervalSince1970)) }
-            ))
+            state.upsert(notification.event.deliveryRecord(at: notification.queuedAt))
         }
         return state
     }

@@ -117,17 +117,17 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             + reports.compactMap { $0.resetCredits?.observedAt.addingTimeInterval(maximumAge + 1) }.filter { $0 > now }
         let adviceTransitions = accountOverview(now: now, maximumAge: maximumAge).accounts.flatMap { account -> [Date] in
             guard let assessment = account.resetAssessment else { return [] }
-            return [assessment.warnFrom, assessment.nextValueTransitionDate(for: account, now: now)].compactMap { $0 }.filter { $0 > now }
+            return [assessment.warnFrom, assessment.lastChanceAt, assessment.nextValueTransitionDate(for: account, now: now)]
+                .compactMap { $0 }.filter { $0 > now }
         }
         return Array(Set(inventoryTransitions + adviceTransitions)).sorted()
     }
 
-    /// Banked-reset advice that asks the Director to act now (#1079): apply a reset, or use an account below
-    /// OpenAI's gate before its reset expires. It reaches the Director through the limit-warning notifications.
+    /// Reset expiry reminders and recommendations sent through the limit-warning notifications.
     public func resetNotices(now: Date) -> [ResetAssessment] {
         guard state == .ready, syncErrorMessage == nil else { return [] }
         return accountOverview(now: now, maximumAge: SnapshotFreshness.appMaximumAge).accounts.compactMap(\.resetAssessment)
-            .filter { $0.prompt != nil || $0.useFirstPrompt != nil }
+            .filter { $0.noticeLine != nil }
     }
 
     public var aggregateCapacityRatio: Double {

@@ -726,6 +726,7 @@ targets:
 schemes:
   ContextPanel:
     build:
+      buildArchitectures: useTargetSettings
       targets:
         ContextPanel: all
         ContextPanelRefreshAgent: all
