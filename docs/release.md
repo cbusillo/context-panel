@@ -328,18 +328,16 @@ runner cache or path-hashing tool is unavailable. Runtime install/reset cleanup
 continues to inspect both the legacy shared companion DerivedData layout and all
 checkout-scoped layouts.
 
-Release, App Store Connect upload, and companion upload jobs should use explicit
-GitHub-hosted `macos-26` while App Store Connect accepts the Xcode 26 train. The
-workflows run `scripts/validate-release-xcode.sh --required-major 26` before
-signing assets are imported or archives are produced. Keep that preflight
-conservative: update it only after App Store Connect release notes or a controlled
-upload canary confirm that a newer Xcode train, such as Xcode 27, is accepted for
-App Store/TestFlight distribution.
+Release and App Store Connect upload jobs use GitHub's hosted `xcode-27`
+runner. Before signing or archiving, `scripts/validate-release-xcode.sh`
+verifies that the selected Xcode is on the supported major version. The
+unsigned universal Mac build uses the same runner and guard. The reference
+image jobs use the Xcode and simulator runtimes in
+[`Config/ContextPanelSharedViewSimulators.json`](../Config/ContextPanelSharedViewSimulators.json).
 
-When Xcode 27 is officially accepted, update the release runner/image and the
-preflight required major together. Until then, a macOS 27 / Xcode 27 self-hosted
-runner is appropriate for fast local validation, but not the default path for
-official App Store or TestFlight upload jobs.
+Apple accepts Xcode 27 builds and requires SDK 27 or later for iOS, iPadOS,
+watchOS, tvOS and visionOS uploads starting in April 2027.
+[Apple submission requirements](https://developer.apple.com/app-store/submitting/).
 
 ## Normal Ship Workflow
 

@@ -96,7 +96,7 @@ jobs:
   upload:
     name: Upload Mac App
     needs: [guard, intent]
-    runs-on: macos-26
+    runs-on: xcode-27
     if: >-
       ${{ !cancelled() && needs.guard.result == 'success' &&
           (needs.intent.result == 'success' ||
@@ -119,7 +119,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app
 
       - name: Validate Release Xcode
-        run: scripts/validate-release-xcode.sh --required-major 26
+        run: scripts/validate-release-xcode.sh
 
       - name: Install XcodeGen
         run: |

@@ -28,7 +28,7 @@ env:
 jobs:
   app-store-mac-capture:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_store_mac_capture }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -83,7 +83,7 @@ jobs:
     # Use Ship's hosted runner/toolchain and universal optimized configuration.
     needs: scope
     if: ${{ needs.scope.outputs.product != 'false' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -95,7 +95,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app
 
       - name: Validate Release Xcode
-        run: scripts/validate-release-xcode.sh --required-major 26
+        run: scripts/validate-release-xcode.sh
 
       - name: Install XcodeGen
         run: |
@@ -129,7 +129,7 @@ jobs:
     # (docs/validation-authority.md#reference-images).
     needs: scope
     if: ${{ needs.scope.outputs.references != 'false' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -182,7 +182,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -298,7 +298,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository &&
-      '["macos-26"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
+      '["xcode-27"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
 
     steps:
       - name: Record job start

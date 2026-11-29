@@ -28,7 +28,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository &&
-      '["macos-26"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
+      '["xcode-27"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
     timeout-minutes: 45
     steps:
       - name: Checkout

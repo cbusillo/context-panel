@@ -4,3 +4,5 @@ self-hosted-runner:
     - macOS
     - ARM64
     - context-panel
+    # GitHub-hosted label missing from actionlint 1.7.12's built-in list.
+    - xcode-27

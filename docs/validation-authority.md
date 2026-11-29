@@ -70,7 +70,7 @@ pin, is painted out by a masked region.
 
 [`Config/ContextPanelSharedViewSimulators.json`](../Config/ContextPanelSharedViewSimulators.json)
 pins the Xcode, simulator runtimes, devices and masked regions both jobs use; a runner without them fails instead of capturing on another
-simulator. References are valid only for those pins and the `macos-26` runner
+simulator. References are valid only for those pins and the `xcode-27` runner
 image. When a PR changes how a cell looks on purpose, or the toolchain changes,
 re-record:
 
