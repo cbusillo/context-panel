@@ -4,7 +4,7 @@ import Testing
 
 let resetTransitionNow = Date(timeIntervalSince1970: 1_800_000_000)
 
-func resetTransitionSnapshot(provider: Provider = .openAI, secondUsed: Int = 20,
+func resetTransitionSnapshot(provider: Provider = .openAI, firstUsed: Int = 100, secondUsed: Int = 20,
                                  firstExpiry: TimeInterval = 3 * 86_400,
                                  secondExpiry: TimeInterval = 2 * 86_400,
                                  secondState: AccountCapacityState? = nil,
@@ -12,7 +12,7 @@ func resetTransitionSnapshot(provider: Provider = .openAI, secondUsed: Int = 20,
     let now = resetTransitionNow
     let ids = ["empty", "use-last"]
     return WidgetSnapshot(state: .ready, generatedAt: now,
-        limits: zip(ids, [100, secondUsed]).map { id, used in
+        limits: zip(ids, [firstUsed, secondUsed]).map { id, used in
             UsageLimit(provider: provider, accountID: id, accountName: id, label: "Weekly",
                        windowLabel: "weekly", unit: .percent, used: used, limit: 100,
                        resetsAt: now.addingTimeInterval(refillInterval), lastUpdatedAt: now, confidence: .observed,
@@ -33,6 +33,27 @@ func resetTransitionSnapshot(provider: Provider = .openAI, secondUsed: Int = 20,
     let snapshot = resetTransitionSnapshot(firstExpiry: 30 * 3_600)
     let boundary = resetTransitionNow.addingTimeInterval(30 * 3_600 - ResetAssessment.expiringWithin)
     #expect(snapshot.resetCreditSurfaceTransitionDates(now: resetTransitionNow).contains(boundary))
+}
+
+@Test func resetHeadsUpCanEscalateOnceOnTheSameFreshReading() throws {
+    let boundary = resetTransitionNow.addingTimeInterval(60)
+    let snapshot = resetTransitionSnapshot(firstUsed: 59, secondUsed: 58,
+        secondExpiry: ResetAssessment.lastChanceInterval + boundary.timeIntervalSince(resetTransitionNow))
+    #expect(snapshot.resetCreditSurfaceTransitionDates(now: resetTransitionNow).contains(boundary))
+
+    let settings = LimitWarningSettings(isEnabled: true)
+    func evaluate(at now: Date, after state: LimitWarningState) -> (events: [LimitWarningEvent], state: LimitWarningState) {
+        LimitWarningEvaluator.evaluate(settings: settings, state: state, snapshot: snapshot.usageSnapshot,
+                                       now: now, resetNotices: snapshot.resetNotices(now: now))
+    }
+    let early = evaluate(at: resetTransitionNow, after: .empty)
+    let reminder = try #require(snapshot.resetNotices(now: resetTransitionNow).first?.expiryReminder)
+    #expect(early.events.map(\.title) == [reminder])
+    #expect(evaluate(at: resetTransitionNow, after: early.state).events.isEmpty)
+    let urgent = evaluate(at: boundary, after: early.state)
+    let prompt = try #require(snapshot.resetNotices(now: boundary).first?.prompt)
+    #expect(urgent.events.map(\.title) == [prompt])
+    #expect(evaluate(at: boundary, after: urgent.state).events.isEmpty)
 }
 
 @Test(arguments: [Provider.openAI, .anthropic])

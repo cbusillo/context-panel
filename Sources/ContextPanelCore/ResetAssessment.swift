@@ -92,16 +92,25 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
     public let notYetApplicable: Bool
     /// A scheduled warning boundary; the shared depletion plan can ask for work earlier.
     public let warnFrom: Date?
+    let lastChanceAt: Date?
     public private(set) var detail: String
     private let claudeSpendRate: Double?
 
     /// The one plain line shown when applying is clearly worth it; nothing otherwise.
     public var prompt: String? { recommended ? "Apply \(label)'s reset now" : nil }
-    /// The expiring warning for a reset OpenAI won't apply yet: use the account first.
-    public var useFirstPrompt: String? {
-        trigger == .expiring && warningActive && !recommended && !unrecognizedKind && !checkInCodex && !waitingForCredits ? "Use \(label) before its reset expires" : nil
+    /// The actual redemption deadline, even when the account still has quota to use.
+    public var expiryReminder: String? {
+        guard warningActive, !recommended, !waitingForEarlierReset, !unrecognizedKind, let expiresAt else { return nil }
+        return "\(label)'s reset expires \(ContextPanelDateFormatting.resetDeadline(expiresAt))."
     }
-    private var warningActive = false
+
+    public var useFirstPrompt: String? {
+        guard canUseBeforeExpiry, let expiryReminder else { return nil }
+        return "\(expiryReminder) Use \(label) to qualify for the reset."
+    }
+    public var noticeLine: String? { prompt ?? useFirstPrompt ?? expiryReminder }
+    private let warningActive: Bool
+    private let canUseBeforeExpiry: Bool
     private var waitingForEarlierReset = false
     private var waitingForCredits = false
     private var checkInCodex = false
@@ -110,6 +119,7 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
         if recommended { return "Apply reset now" }
         if checkInCodex { return "Check in Codex" }
         if notYetApplicable { return "Not applicable yet" }
+        if let expiryReminder { return expiryReminder }
         return trigger == .notNeeded ? "Hold" : "Not worth applying now"
     }
 
@@ -136,9 +146,10 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
     static let outOfQuotaThreshold: Double = 15
     static let expiringThreshold: Double = 10
     static let expiringWithin: TimeInterval = 24 * 3_600
-    static func applicationWindow(for expiry: Date) -> Date { expiry.addingTimeInterval(-expiringWithin) }
+    static let lastChanceInterval: TimeInterval = 3_600
+    static func warningDate(for expiry: Date) -> Date { expiry.addingTimeInterval(-expiringWithin) }
     static func depletionDeadline(for expiry: Date, now: Date) -> Date {
-        let lead = applicationWindow(for: expiry)
+        let lead = warningDate(for: expiry)
         return lead.timeIntervalSince(now) > UseNextRanking.minimumHours * 3_600 ? lead : expiry
     }
     /// Weekly points one Claude account can spend per hour when its 5-hour window is the only limit.
@@ -204,9 +215,9 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
             else if coversShort, let shortLeft = short?.remainingFraction, shortLeft * 100 == coveredLeft { "five-hour allowance" }
             else { "weekly allowance" }
         let toUseFirst = coveredLeft - Self.openAIApplicableBelow + 1
-        let warnFrom = soonest.map(Self.applicationWindow)
+        let warnFrom = soonest.map(Self.warningDate)
         let expiring = plan?.bankedResetExpiresAt != nil || warnFrom.map { now >= $0 } == true
-        let trigger: Trigger = left <= 0 && (needsReset || expiring) ? .outOfQuota : expiring ? .expiring : .notNeeded
+        let trigger: Trigger = left <= 0 && needsReset ? .outOfQuota : expiring ? .expiring : .notNeeded
         // Claude's refill is valued at the measured pace, capped by what one account can spend; an unmeasured pace uses the cap.
         let claudeCap = Self.claudeRate(main: main, gate: account.fiveHourGate)
         let claudeSpendRate = provider == .anthropic ? forecast?.paceMeasured == true ? min(pace, claudeCap) : claudeCap : nil
@@ -251,9 +262,11 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
                 "\(Self.verb(value)) about \(Self.points(value)) points it can still spend at the current pace before its weekly refill, which doesn't move."
             } ?? "The weekly refill time is unknown, so the value can't be judged."
         }
+        let hasEarlierCredits = credits?.current(at: now)?.expires(before: soonest) == true || plan?.spendsCreditsBeforeReset == true
+        let canUseBeforeExpiry = gated && !hasEarlierCredits && (plan?.targetPointsPerHour ?? 0) > 0
         let gateNote = gated ? [
             coversShort ? "Both covered allowances still have at least 80% left." : "The covered \(allowance) still has at least 80% left.",
-            trigger == .expiring ? soonest.map {
+            trigger == .expiring && canUseBeforeExpiry ? soonest.map {
                 "Use about \(Int(toUseFirst.rounded(.up))) more percentage points of the \(allowance) before \(ContextPanelDateFormatting.resetDeadline($0)) so it can be applied."
             } : nil,
         ].compactMap { $0 } : []
@@ -266,16 +279,19 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
         self.trigger = trigger
         self.value = value
         checkInCodex = checkCoverage || shortBenefit || (monthly && !gated)
-        waitingForCredits = credits?.current(at: now)?.expires(before: soonest) == true || plan?.spendsCreditsBeforeReset == true
+        waitingForCredits = hasEarlierCredits
+        self.canUseBeforeExpiry = canUseBeforeExpiry
         warningActive = warnFrom.map { now >= $0 } == true
-        let applyWindow = left <= 0 || warnFrom.map { now >= $0 } == true
-        recommended = trigger != .notNeeded && applyWindow && !gated && !unrecognized && !waitingForCredits && (value ?? -.infinity) >= threshold
+        lastChanceAt = soonest?.addingTimeInterval(-Self.lastChanceInterval)
+        let lastChance = lastChanceAt.map { now >= $0 } == true
+        recommended = (trigger == .outOfQuota || lastChance) && !gated && !unrecognized && !waitingForCredits && (value ?? -.infinity) >= threshold
         notYetApplicable = gated
         self.warnFrom = warnFrom
         self.claudeSpendRate = claudeSpendRate
+        let timing = lastChance && recommended ? soonest.map { "This reset expires \(ContextPanelDateFormatting.resetDeadline($0))." } : plan?.reason
         detail = waitingForCredits
             ? "Hold this reset until the earlier-expiring usage credits are spent or expire. Follow Use next for the account order."
-            : ([plan?.reason, reasoning] + gateNote).compactMap { $0 }.joined(separator: " ")
+            : ([timing, reasoning] + gateNote).compactMap { $0 }.joined(separator: " ")
     }
 
     /// When time alone makes the current reset value stop meeting its recommendation threshold.

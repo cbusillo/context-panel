@@ -15,7 +15,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
     public let headline: Headline
     /// Use next per provider (#791): the full ranked list with need, weight and reason. `answers.useNext` is its first entry.
     public let ranking: [UseNextRanking]
-    /// One plain line per reset that is clearly worth applying now, soonest expiry first.
+    /// The same expiry reminders and apply-now recommendations used for notifications, soonest expiry first.
     public let resetPrompts: [ResetPrompt]
     /// For example `multipleUseLast:openai`; while it stands, ranking ignores use-last on that provider.
     public let configurationErrors: [String]
@@ -345,11 +345,10 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         })
         let assessments = Dictionary(overview.accounts.compactMap { account in account.resetAssessment.map { (account.id, $0) } },
                                      uniquingKeysWith: { first, _ in first })
-        resetPrompts = assessments.values.filter(\.recommended)
-            .sorted { ($0.expiresAt ?? .distantFuture, $0.accountID) < ($1.expiresAt ?? .distantFuture, $1.accountID) }
-            .compactMap { assessment in assessment.prompt.map {
-                ResetPrompt(provider: assessment.provider, accountID: assessment.accountID, line: $0, expiresAt: assessment.expiresAt)
-            } }
+        resetPrompts = assessments.values.compactMap { assessment -> ResetPrompt? in
+            guard let line = assessment.noticeLine else { return nil }
+            return ResetPrompt(provider: assessment.provider, accountID: assessment.accountID, line: line, expiresAt: assessment.expiresAt)
+        }.sorted { ($0.expiresAt ?? .distantFuture, $0.accountID) < ($1.expiresAt ?? .distantFuture, $1.accountID) }
         configurationErrors = overview.configurationErrors
         providerRefills = ProviderRefillDetector.events(readings: readings, resolve: resolve)
         let unused = stored.unusedCapacity.flatMap { $0.isSameWeek(as: now) ? $0.providers : nil } ?? []

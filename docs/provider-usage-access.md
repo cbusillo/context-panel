@@ -902,12 +902,13 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
   Multiple resets sharing an expiry include the work needed between applications.
   The requested depletion time leaves a day for the Director to apply the reset;
   after that lead passes, the target uses the actual expiry. When a target cannot
-  be met, the panel does not promise a depletion time. Notifications retain the
-  final-day window even when the launch plan starts earlier.
-  Only the Director applies a reset. No launcher or panel action applies one.
-  In its final day, a valuable, applicable partial reset remains a fallback if
-  the planned depletion has not happened; existing provider valuation and
-  applicability rules still govern that advice.
+  be met, the panel does not promise a depletion time. In the final 24 hours,
+  the panel and agent report give the expiry deadline. Agents keep following
+  Use next, including its cushion for personal use. If the account runs out
+  and the provider needs its reset, the panel can recommend applying it then.
+  In the final hour it can also recommend a worthwhile partial reset while
+  other quota remains. Eligibility, reset value and earlier-expiring credits
+  still govern that recommendation. Only the Director applies a reset.
 - Credits require exhausting an account's plan quota first. A known credit
   expiry can bring that account forward, including the quota that must be used
   to reach credits. Otherwise credits follow plan quota, including the marked

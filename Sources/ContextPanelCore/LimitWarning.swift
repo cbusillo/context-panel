@@ -237,7 +237,7 @@ public struct LimitWarningEvent: Codable, Equatable, Identifiable, Sendable {
     public let limit: Int?
     public let resetsAt: Date?
     public let accountCount: Int
-    /// Set for banked-reset advice (#1079): the action line, with its reasoning as the body.
+    /// The reset reminder or recommendation shown as the notification title.
     public var resetPrompt: String? = nil
     public var resetDetail: String? = nil
 
@@ -567,9 +567,9 @@ public enum LimitWarningEvaluator {
             }
         }
 
-        // Banked-reset advice notifies once per reset; the record ends when the advice does.
+        // A final-day reminder and a later apply-now recommendation have separate delivery records.
         for notice in resetNotices {
-            guard let line = notice.prompt ?? notice.useFirstPrompt else { continue }
+            guard let line = notice.noticeLine else { continue }
             let event = LimitWarningEvent(laneID: laneID(notice), provider: notice.provider, window: .weekly,
                 thresholdPercentRemaining: settings.thresholdPercentRemaining, capacityRatio: 0, remaining: nil, limit: nil,
                 resetsAt: notice.expiresAt, accountCount: 1, resetPrompt: line, resetDetail: notice.detail)

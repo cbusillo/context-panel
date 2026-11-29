@@ -700,12 +700,12 @@ private extension UseNextRanking {
     #expect(abs((emptyLate.value ?? 0) - 4.3) < 0.2)
     #expect(emptyLate.prompt == nil && !emptyLate.detail.isEmpty)
 
-    let expiring = try assessment(Fixture(name: "expiring", weeklyUsed: 30, resetHours: 5.7 * 24, bankedExpiryHours: [20, 200]))
+    let expiring = try assessment(Fixture(name: "expiring", weeklyUsed: 30, resetHours: 5.7 * 24, bankedExpiryHours: [0.5, 200]))
     #expect(expiring.trigger == .expiring)
     #expect(abs((expiring.value ?? 0) - 11.4) < 0.2)
     #expect(expiring.recommended && !expiring.notYetApplicable)
 
-    let lapsing = try assessment(Fixture(name: "lapsing", weeklyUsed: 30, resetHours: 0.6 * 24, bankedExpiryHours: [20]))
+    let lapsing = try assessment(Fixture(name: "lapsing", weeklyUsed: 30, resetHours: 0.6 * 24, bankedExpiryHours: [0.5]))
     #expect(abs((lapsing.value ?? 0) + 61.4) < 0.2)
     #expect(lapsing.prompt == nil)
 }
@@ -734,7 +734,7 @@ private extension UseNextRanking {
 // Claude reset value: what the account can still spend before its fixed refill.
 @Test func claudeExpiringResetIsValuedByWhatCanStillBeSpent() throws {
     let hours = 93 / ResetAssessment.claudeDefaultRate
-    let account = Fixture(name: "claude", provider: .anthropic, weeklyUsed: 30, resetHours: hours, bankedExpiryHours: [10])
+    let account = Fixture(name: "claude", provider: .anthropic, weeklyUsed: 30, resetHours: hours, bankedExpiryHours: [0.5])
     let assessment = try #require(overview([account]).accounts.first?.resetAssessment)
     #expect(assessment.trigger == .expiring)
     #expect(abs((assessment.value ?? 0) - 23) < 0.2)
@@ -881,26 +881,45 @@ func emptyProviderPromptsForOneSoonestExpiringWorthwhileReset(_ provider: Provid
     }
 }
 
+@Test func resetExpiryHeadsUpPreservesTheDirectorsWholeCushion() throws {
+    let personal = Fixture(name: "personal", weeklyUsed: 58, resetHours: 150, burn: 0.5,
+                           useLast: true, bankedExpiryHours: [23.63, 180, 200, 240])
+    let work = Fixture(name: "work", weeklyUsed: 59, resetHours: 120, bankedExpiryHours: [50, 180, 240])
+    let panel = overview([personal, work])
+    let order = panel.useNextRanking(provider: .openAI)
+    #expect(order.useNextAccountID == work.id)
+    let held = try #require(order.entry(personal))
+    #expect(held.reserve == held.remaining && held.targetPointsPerHour == 0)
+    let advice = try #require(panel.accounts.first { $0.id == personal.id }?.resetAssessment)
+    #expect(!advice.recommended && advice.prompt == nil)
+    let expiry = try #require(advice.expiresAt)
+    let reminder = try #require(advice.noticeLine)
+    #expect(reminder.contains(personal.name) && reminder.contains(ContextPanelDateFormatting.resetDeadline(expiry)))
+    #expect(advice.useFirstPrompt == nil)
+}
+
 @Test(arguments: [Provider.openAI, .anthropic])
-func expiringResetStillPromptsWhileAnotherAccountHasQuota(_ provider: Provider) throws {
+func resetExpiryWarnsBeforeItRecommendsRedeeming(_ provider: Provider) throws {
     let expiryBoundary = ResetAssessment.expiringWithin / hour
-    for hoursLeft in [expiryBoundary - 4, expiryBoundary, expiryBoundary + 0.01] {
+    let lastChance = ResetAssessment.lastChanceInterval / hour
+    for hoursLeft in [expiryBoundary + 0.01, expiryBoundary, lastChance + 0.01, lastChance] {
         let expiring = Fixture(name: "expiring", provider: provider, weeklyUsed: 60, bankedExpiryHours: [hoursLeft])
         let usable = Fixture(name: "usable", provider: provider, weeklyUsed: 0)
         let result = overview([expiring, usable])
         let assessment = try #require(result.accounts.first { $0.id == expiring.id }?.resetAssessment)
         #expect(assessment.trigger == .expiring)
-        #expect(assessment.recommended == (hoursLeft <= expiryBoundary))
+        #expect((assessment.noticeLine != nil) == (hoursLeft <= expiryBoundary))
+        #expect(assessment.recommended == (hoursLeft <= lastChance))
         #expect(assessment.useFirstPrompt == nil)
         let target = try #require(result.useNextRanking(provider: provider).targetPointsPerHour)
         let quota = [expiring, usable].reduce(0.0) { $0 + 100 - Double($1.weeklyUsed!) }
         #expect(target * hoursLeft <= quota)
     }
-    // The expiry prompt also remains when the expiring account itself is empty.
+    // A slow provider can keep working on its sibling while the empty account's reset is still a day away.
     let empty = Fixture(name: "empty", provider: provider, weeklyUsed: 100, bankedExpiryHours: [20])
     let usable = Fixture(name: "usable", provider: provider, weeklyUsed: 0)
     let assessment = try #require(overview([empty, usable]).accounts.first?.resetAssessment)
-    #expect(assessment.trigger == .outOfQuota && assessment.recommended)
+    #expect(!assessment.recommended && assessment.noticeLine != nil)
 }
 
 @Test(arguments: [Provider.openAI, .anthropic])
@@ -943,11 +962,9 @@ func soonestResetThatIsNotWorthApplyingDoesNotHideWorthwhileReset(_ provider: Pr
 @Test(arguments: [Provider.openAI, .anthropic])
 func agentSnapshotAndPanelShareProviderResetPrompts(_ provider: Provider) throws {
     let first = Fixture(name: "first", provider: provider, weeklyUsed: 100, bankedExpiryHours: [300])
-    let second = Fixture(name: "second", provider: provider, weeklyUsed: 100, useLast: true, bankedExpiryHours: [200])
-    for secondUsed in [100, 99] {
-        var sibling = second
-        sibling.weeklyUsed = secondUsed
-        let fixtures = [first, sibling]
+    for (used, expiryHours, expectsNotice) in [(100, 200.0, true), (99, 200.0, false), (58, 23.63, true)] {
+        let second = Fixture(name: "second", provider: provider, weeklyUsed: used, useLast: true, bankedExpiryHours: [expiryHours])
+        let fixtures = [first, second]
         let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
             LocalProviderAccountConfiguration(id: $0.name, provider: provider,
                 connectorKind: provider == .openAI ? .codexRateLimits : .claudeOAuthUsage, displayName: $0.name,
@@ -959,10 +976,10 @@ func agentSnapshotAndPanelShareProviderResetPrompts(_ provider: Provider) throws
         let snapshot = AgentAccountSnapshot(configuration: configuration, stored: stored, history: [], now: rankNow)
         let panel = AccountOverview(snapshot: stored.snapshot, reports: stored.reports,
             metadata: AccountDisplayMetadata.local(configuration: configuration.accounts, stored: stored, now: rankNow), now: rankNow)
-        let panelPrompts = panel.accounts.compactMap(\.resetAssessment).filter(\.recommended)
+        let panelPrompts = panel.accounts.compactMap(\.resetAssessment).filter { $0.noticeLine != nil }
         #expect(snapshot.resetPrompts.map(\.accountID) == panelPrompts.map(\.accountID))
-        #expect(snapshot.resetPrompts.map(\.line) == panelPrompts.compactMap(\.prompt))
-        #expect(snapshot.resetPrompts.map(\.accountID) == (secondUsed == 100 ? [second.id] : []))
+        #expect(snapshot.resetPrompts.map(\.line) == panelPrompts.compactMap(\.noticeLine))
+        #expect(snapshot.resetPrompts.map(\.accountID) == (expectsNotice ? [second.id] : []))
     }
 }
 
@@ -1229,6 +1246,9 @@ func sharedLaunchMergeKeepsDistinctEventsAndAcknowledgesOnlyTheRetainedObservati
     var within = gated
     within.bankedExpiryHours = [ResetAssessment.expiringWithin / hour]
     #expect(overview([within]).accounts.first?.resetAssessment?.useFirstPrompt != nil)
+    within.bankedExpiryHours = [0.5]
+    let lastChance = try #require(overview([within]).accounts.first?.resetAssessment)
+    #expect(lastChance.useFirstPrompt != nil && lastChance.prompt == nil)
     var early = gated
     early.bankedExpiryHours = [31]
     let before = try #require(overview([early]).accounts.first?.resetAssessment)
@@ -1245,7 +1265,7 @@ func sharedLaunchMergeKeepsDistinctEventsAndAcknowledgesOnlyTheRetainedObservati
 }
 
 @Test func claudeRefillIsValuedAtAMeasuredIdlePace() throws {
-    let idle = Fixture(name: "idle", provider: .anthropic, weeklyUsed: 80, resetHours: 48, burn: 0, bankedExpiryHours: [20])
+    let idle = Fixture(name: "idle", provider: .anthropic, weeklyUsed: 80, resetHours: 48, burn: 0, bankedExpiryHours: [0.5])
     #expect(overview([idle]).accounts.first?.resetAssessment?.recommended == false)
     var unmeasured = idle
     unmeasured.burn = nil
