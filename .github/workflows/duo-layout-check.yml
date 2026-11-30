@@ -28,7 +28,11 @@ jobs:
           set -euo pipefail
           export DUO_OUTPUT="$PWD/.build/duo-evidence"
           mkdir -p "$DUO_OUTPUT"
-          udid=$(xcrun simctl create "Context Panel Duo $GITHUB_RUN_ID" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          xcrun simctl list --json > "$RUNNER_TEMP/duo-catalog.json"
+          kind=$(jq -er '.devicetypes[]|select(.name=="iPhone Duo")|.identifier' "$RUNNER_TEMP/duo-catalog.json")
+          jq --arg kind "$kind" '[.runtimes[]|{name,identifier,version,isAvailable,duo:any(.supportedDeviceTypes[]?;.identifier==$kind)}]' "$RUNNER_TEMP/duo-catalog.json" | tee "$DUO_OUTPUT/runtimes.json"
+          runtime=$(jq -er '[.[]|select(.isAvailable and .duo)] | sort_by(.version|split(".")|map(tonumber)) | last.identifier // empty' "$DUO_OUTPUT/runtimes.json")
+          udid=$(xcrun simctl create "Context Panel Duo $GITHUB_RUN_ID" "$kind" "$runtime")
           trap 'xcrun simctl shutdown "$udid" || true; xcrun simctl delete "$udid"' EXIT
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
