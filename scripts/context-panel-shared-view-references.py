@@ -27,7 +27,8 @@ from context_panel_shared_view_references import (  # noqa: E402
     DEFAULT_MATRIX_PATH,
     DEFAULT_REFERENCE_ROOT,
     ReferenceImageError,
-    compare,
+    CellResult,
+    compare_cell,
     matrix_cells,
 )
 from context_panel_shared_view_capture import (  # noqa: E402
@@ -39,7 +40,7 @@ from context_panel_shared_view_capture import (  # noqa: E402
     SimulatorPins,
     capture_reference_cells,
     load_simulator_pins,
-    verify_distinct_capture_pixels,
+    simulator_capture_problems,
 )
 from context_panel_shared_view_matrix import SharedViewEvidenceError  # noqa: E402
 
@@ -195,9 +196,13 @@ def _compare(arguments: argparse.Namespace) -> int:
         return 2
     rendered_root = Path(arguments.rendered)
     reference_root = Path(arguments.references)
-    if arguments.simulator:
-        verify_distinct_capture_pixels([rendered_root / cell.relative_path for cell in cells if cell.surface not in HOST_SURFACES])
-    results = compare(cells, rendered_root, reference_root)
+    problems = simulator_capture_problems(
+        [rendered_root / cell.relative_path for cell in cells if cell.surface not in HOST_SURFACES]
+    ) if arguments.simulator else {}
+    results = []
+    for cell in cells:
+        problem = problems.get(rendered_root / cell.relative_path)
+        results.append(CellResult(cell, problem) if problem else compare_cell(cell, rendered_root, reference_root))
     for result in results:
         changed = "" if result.changed_pixels is None else f" ({result.changed_pixels} pixels differ)"
         detail = f" {result.detail}" if result.detail else ""
@@ -208,6 +213,8 @@ def _compare(arguments: argparse.Namespace) -> int:
             encoding="utf-8",
         )
     pending = [result for result in results if result.state != "matched"]
+    if problems:
+        return 1
     if arguments.update:
         for result in pending:
             target = reference_root / result.cell.relative_path

@@ -2367,14 +2367,20 @@ class _TimedRunner:
         return result
 
 
-def verify_distinct_capture_pixels(images: list[Path]) -> None:
-    """Recheck pixel identity across profiles captured on separate runners."""
+def simulator_capture_problems(images: list[Path]) -> dict[Path, str]:
+    """Identify unavailable and identical cells after combining multiple capture jobs."""
+    problems: dict[Path, str] = {}
     owners: dict[str, Path] = {}
     for image in images:
+        if not image.is_file():
+            problems[image] = "missing-capture"
+            continue
         digest = _png_snapshot(image).pixel_digest
         if digest in owners:
-            raise SharedViewCaptureError(f"duplicate simulator captures: {owners[digest]} and {image}")
-        owners[digest] = image
+            problems[image] = problems[owners[digest]] = "duplicate-capture"
+        else:
+            owners[digest] = image
+    return problems
 
 
 def capture_reference_cells(

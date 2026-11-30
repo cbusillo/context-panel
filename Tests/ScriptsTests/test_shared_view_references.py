@@ -195,11 +195,15 @@ class CommandTests(unittest.TestCase):
         for path in (first, second):
             path.parent.mkdir(parents=True)
         first.write_bytes(encode_png(12, 8, gradient()))
-        args = ["compare", "--simulator", "--matrix", str(self.matrix), "--rendered", str(output),
+        report = self.root / "combined-report.json"
+        args = ["compare", "--simulator", "--report", str(report), "--matrix", str(self.matrix), "--rendered", str(output),
                 "--references", str(self.root / "references"), "--update"]
         self.assertNotEqual(cli.main(args), 0)
+        self.assertEqual(next(cell["state"] for cell in json.loads(report.read_text())["cells"]
+                              if cell["surface"] == "ipados.app"), "missing-capture")
         second.write_bytes(encode_png(12, 8, gradient(), row_filter=1))
         self.assertNotEqual(cli.main(args), 0)
+        self.assertEqual({cell["state"] for cell in json.loads(report.read_text())["cells"]}, {"duplicate-capture"})
         self.assertFalse((self.root / "references").exists())
         pixels = gradient()
         pixels[0] = (255, 255, 255, 255)

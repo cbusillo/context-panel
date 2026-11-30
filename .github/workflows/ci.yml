@@ -58,6 +58,7 @@ jobs:
       product: ${{ steps.scope.outputs.product }}
       references: ${{ steps.scope.outputs.references }}
       simulator_references: ${{ steps.scope.outputs.simulator_references }}
+      simulator_profiles: ${{ steps.scope.outputs.simulator_profiles }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -78,6 +79,7 @@ jobs:
           python3 scripts/ci-change-scope.py --event "$EVENT_NAME" --ref "$REF"
           --pr-base "$PR_BASE_SHA" --before "$BEFORE_SHA" --default-branch "${DEFAULT_BRANCH:-main}"
           --pr-number "$PR_NUMBER"
+          jq -cr '"simulator_profiles=" + (.profiles | keys | tojson)' Config/ContextPanelSharedViewSimulators.json >> "$GITHUB_OUTPUT"
 
   macos-release:
     # Use Ship's hosted runner/toolchain and universal optimized configuration.
@@ -172,7 +174,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [ios, ipados, visionos, watchos, tvos]
+        profile: ${{ fromJSON(needs.scope.outputs.simulator_profiles) }}
     concurrency:
       group: simulator-capture-${{ matrix.profile }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: true
@@ -243,7 +245,7 @@ jobs:
   # The submission gate reads this job name for the exact release commit.
   shared-view-simulator-references:
     needs: [scope, simulator-capture]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.simulator_references != 'false' }}
+    if: ${{ !cancelled() && needs.simulator-capture.result != 'cancelled' && needs.scope.result == 'success' && needs.scope.outputs.simulator_references != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
