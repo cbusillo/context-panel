@@ -31,13 +31,13 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Capture isolated fixture windows
         run: uv run scripts/capture-app-store-screenshots.py ci-macos --output .build/native-mac-capture
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() }}
         with:
           name: app-store-native-mac-${{ github.run_id }}
@@ -60,7 +60,7 @@ jobs:
       simulator_references: ${{ steps.scope.outputs.simulator_references }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -133,7 +133,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -159,7 +159,7 @@ jobs:
 
       - name: Upload rendered cells
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: shared-view-rendered-${{ github.run_id }}-${{ github.run_attempt }}
           path: .build/shared-view-rendered
@@ -186,7 +186,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -252,7 +252,7 @@ jobs:
 
       - name: Upload rendered cells
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: shared-view-simulator-rendered-${{ github.run_id }}-${{ github.run_attempt }}
           path: .build/shared-view-rendered
@@ -305,7 +305,7 @@ jobs:
         run: echo "CI_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -316,7 +316,7 @@ jobs:
         run: xcodebuild -version
 
       - name: Set up uv for release approval policy lint
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Verify environment metadata read capability
         if: ${{ github.repository == 'cbusillo/context-panel' }}
@@ -339,7 +339,7 @@ jobs:
       # Shared warning-only scanner (cbusillo/codex-skills#1692). It runs for
       # tooling-only changes too; findings annotate and exit zero.
       - name: Check out test quality scanner
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: cbusillo/codex-skills
           ref: c28a756968fa0ccce2dd02ea5fedd6f988b1475d
@@ -376,7 +376,7 @@ jobs:
 
       - name: Upload test lane timings
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-lane-timings-${{ github.run_attempt }}
           path: |
