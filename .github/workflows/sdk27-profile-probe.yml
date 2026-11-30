@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [watchos, ipados]
+        profile: [tvos]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
