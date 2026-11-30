@@ -1566,6 +1566,9 @@ def _take_visionos_ui_test_capture(
         )
         if executed.returncode != 0 or executed.timed_out:
             return None, None, None, _command_error_code(executed, "xcuitest-capture")
+        boot = _run(runner, ["xcrun", "simctl", "bootstatus", simulator_id, "-b"], SIMCTL_BOOTSTATUS_TIMEOUT)
+        if boot.returncode != 0 or boot.timed_out:
+            return None, None, None, _command_error_code(boot, "simctl-bootstatus")
         installed_app_error = _installed_app_error(runner, simulator_id, profile)
         if installed_app_error is not None:
             return None, None, None, installed_app_error

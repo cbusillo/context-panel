@@ -262,6 +262,7 @@ class FakeRunner:
         self.baseline_screenshot_count = 0
         self.screenshot_destinations_absent: list[bool] = []
         self.xcuitest_environments: list[dict[str, str]] = []
+        self.stopped_after_xctest = False
         self.created_simulator_id: str | None = None
         self.created_simulator_name: str | None = None
         self.created_device_type: str | None = None
@@ -291,6 +292,10 @@ class FakeRunner:
             return CommandResult(124, "", self.private_stderr, timed_out=True)
         if self.fail_at == verb:
             return CommandResult(1, "", self.private_stderr)
+        if verb == "bootstatus" and "-b" in args:
+            self.stopped_after_xctest = False
+        if verb == "get_app_container" and self.stopped_after_xctest:
+            return CommandResult(149, "", "Unable to lookup in current state: Shutdown")
         if args and args[0] == "xcodebuild":
             xctestrun_path = Path(args[args.index("-xctestrun") + 1])
             with xctestrun_path.open("rb") as stream:
@@ -304,6 +309,7 @@ class FakeRunner:
                 capture_module.VISIONOS_UI_TEST_ENVIRONMENT["url"]
             ]
             Path(args[args.index("-resultBundlePath") + 1]).mkdir()
+            self.stopped_after_xctest = True
             return CommandResult(0, "", "")
         if args[:3] == ["xcrun", "xcresulttool", "export"]:
             output_directory = Path(args[args.index("--output-path") + 1])
@@ -909,9 +915,9 @@ class SharedViewCaptureTests(unittest.TestCase):
             (args, timeout) for args, timeout in runner.calls if args[2] == "install"
         ]
         self.assertEqual([capture_module.SIMCTL_INSTALL_TIMEOUT], [timeout for _, timeout in install_calls])
-        self.assertEqual([capture_module.SIMCTL_BOOTSTATUS_TIMEOUT], [
+        self.assertEqual({capture_module.SIMCTL_BOOTSTATUS_TIMEOUT}, {
             timeout for args, timeout in runner.calls if args[2] == "bootstatus"
-        ])
+        })
         self.assertEqual([capture_module.SIMCTL_CONTAINER_TIMEOUT] * 3, [
             timeout for args, timeout in runner.calls if args[2] == "get_app_container"
         ])
