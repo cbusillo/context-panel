@@ -19,7 +19,7 @@
       "runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.watchOS-27-2",
       "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm",
       "maskedRegions": [
-        { "surface": "watchos.app", "x": 128, "y": 0, "width": 160, "height": 80, "reason": "status-bar clock" }
+        { "surface": "watchos.app", "x": 20, "y": 26, "width": 108, "height": 48, "reason": "status-bar clock" }
       ]
     },
     "tvos": {
