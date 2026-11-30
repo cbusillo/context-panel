@@ -207,17 +207,15 @@ jobs:
           if [[ "$platform" == ios || "$platform" == visionos ]]; then
             scheme=ContextPanelCompanionSharedViewCaptureUITests
             action=build-for-testing
-            bundle='Context Panel.app'
           else
             action=build
-            bundle="$scheme.app"
           fi
           derived="$GITHUB_WORKSPACE/.build/simulator"
           xcodebuild -project ContextPanel.xcodeproj -scheme "$scheme" -configuration Release \
             -destination "generic/platform=$destination" -derivedDataPath "$derived" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$action"
           products="$derived/Build/Products"
-          inputs=("--$platform-app" "$products/Release-$sdk/$bundle")
+          inputs=("--$platform-app" "$products/Release-$sdk/Context Panel.app")
           if [[ "$action" == build-for-testing ]]; then
             runs=("$products"/ContextPanelCompanionSharedViewCaptureUITests_*.xctestrun)
             [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]

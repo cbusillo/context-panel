@@ -2344,8 +2344,28 @@ class _TimedRunner:
     Only the command's first words are printed; paths, identifiers and output are not.
     """
 
-    def __init__(self, runner: Runner) -> None:
+    def __init__(self, runner: Runner, diagnostics: Path) -> None:
         self.runner = runner
+        self.diagnostics = diagnostics
+
+    def _record_test_failure(self, args: list[str], result: CommandResult) -> None:
+        """Keep the native test's reason before its temporary result bundle is removed."""
+        bundle = Path(args[args.index("-resultBundlePath") + 1])
+        if bundle.is_dir():
+            summary = self.runner.run(
+                ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(bundle)],
+                timeout=XCRESULT_EXPORT_TIMEOUT,
+            )
+            if summary.returncode == 0 and summary.stdout.strip():
+                self.diagnostics.mkdir(parents=True, exist_ok=True)
+                (self.diagnostics / (bundle.stem.lstrip(".") + ".json")).write_text(summary.stdout)
+                return
+        # Xcode can reject the test configuration before creating any xcresult.
+        messages = [line for line in (result.stderr + "\n" + result.stdout).splitlines()
+                    if "error:" in line.lower() or "failed" in line.lower()]
+        self.diagnostics.mkdir(parents=True, exist_ok=True)
+        reason = "\n".join(messages[-10:])[-4000:] or f"xcodebuild exited {result.returncode} without a test summary"
+        (self.diagnostics / (bundle.stem.lstrip(".") + ".txt")).write_text(reason + "\n")
 
     def run(
         self,
@@ -2364,6 +2384,8 @@ class _TimedRunner:
             file=sys.stderr,
             flush=True,
         )
+        if args[:2] == ["xcodebuild", "test-without-building"] and result.returncode != 0:
+            self._record_test_failure(args, result)
         return result
 
 
@@ -2426,7 +2448,7 @@ def capture_reference_cells(
                     accessibility=cell.accessibility,
                 )
             )
-    active_runner = runner or _TimedRunner(SubprocessRunner())
+    active_runner = runner or _TimedRunner(SubprocessRunner(), output_root / "diagnostics")
     capture_run_id = uuid.uuid4().hex[:12]
     results: dict[str, dict[str, object]] = {}
     seen_digests: dict[str, str | None] = {}

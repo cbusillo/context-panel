@@ -500,6 +500,26 @@ class FakeRunner:
 
 
 
+class FailureEvidenceTests(unittest.TestCase):
+    def test_failed_xctest_keeps_its_reason_even_without_a_result_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            diagnostics = root / "diagnostics"
+            bundle = root / ".ios-cell.xcresult"
+            args = ["xcodebuild", "test-without-building", "-resultBundlePath", str(bundle)]
+            failed = CommandResult(65, "", "error: runner could not launch the fixture")
+            runner = mock.Mock()
+            timed = capture_module._TimedRunner(runner, diagnostics)
+            runner.run.return_value = failed
+            self.assertEqual(timed.run(args, timeout=10), failed)
+            self.assertIn("runner could not launch the fixture", (diagnostics / "ios-cell.txt").read_text())
+            bundle.mkdir()
+            summary = {"testFailures": [{"failureText": "fixture was not in foreground"}]}
+            runner.run.side_effect = [failed, CommandResult(0, json.dumps(summary), "")]
+            self.assertEqual(timed.run(args, timeout=10), failed)
+            self.assertEqual(json.loads((diagnostics / "ios-cell.json").read_text()), summary)
+
+
 class SharedViewCaptureTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory(dir="/private/tmp")
