@@ -1292,7 +1292,16 @@ class SharedViewCaptureTests(unittest.TestCase):
         self.assertEqual(1, len(failures))
         self.assertEqual({"captured"}, {item["status"] for item in watch.values()})
 
-    def test_a_profile_where_every_cell_fails_is_not_retried(self) -> None:
+    def test_a_timed_out_install_can_recover_only_after_the_simulator_is_deleted(self) -> None:
+        for persisted in (False, True):
+            with self.subTest(persisted=persisted):
+                runner = FakeRunner(timeout_at_call=("install", 1), persist_after_delete=persisted)
+                watch = self.capture_watch_references(runner)
+                self.assertEqual({"unknown" if persisted else "captured"}, {item["status"] for item in watch.values()})
+                creates = sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in runner.calls)
+                self.assertEqual(1 if persisted else 2, creates)
+
+    def test_a_failed_boot_is_not_retried(self) -> None:
         runner = FakeRunner(fail_at="boot")
 
         watch = self.capture_watch_references(runner)

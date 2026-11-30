@@ -54,8 +54,9 @@ naming the changed cells; the next passing run on `main` closes it
 ([`scripts/ci-reference-failure-issue.py`](../scripts/ci-reference-failure-issue.py)).
 A change that alters only the simulator cells still surfaces through that
 issue after it lands. Runner image drift shows up in the next of these runs. The capture
-retries a failed cell once in a fresh simulator when the rest of its platform
-captured, so one flaky cell does not fail the job. App Store submission refuses
+retries failed cells once in a fresh simulator when others on that platform
+captured. If app installation times out before capture, it retries that platform
+once after clean shutdown and verified deletion of the first simulator. App Store submission refuses
 a build whose source commit has no passing `shared-view-simulator-references`
 job; see [the release procedure](release.md#app-store-review-submission).
 

@@ -2453,15 +2453,17 @@ def capture_reference_cells(
                 masked_regions=pin.masked_regions,
             )
             results.update(outcome.results)
-            # A profile that captured some cells works, so a cell that failed is
-            # most likely a simulator flake: give it one more try in a fresh
-            # simulator instead of failing the whole job.
             failed = tuple(
                 requirement
                 for requirement in requirements
                 if results[requirement.requirement_id]["status"] != "captured"
             )
-            if failed and len(failed) < len(requirements):
+            # A slow install can fail every cell before capture even starts.
+            # Retry that setup once only after clean shutdown and verified deletion.
+            install_timed_out = outcome.cleanup_status == "deleted" and all(
+                item["errorCode"] == "simctl-install-timeout" for item in outcome.results.values()
+            )
+            if failed and (len(failed) < len(requirements) or install_timed_out):
                 # A digest this attempt left without an owner belongs to a failed
                 # cell; keeping it would mark that cell's retry a duplicate.
                 for digest in set(seen_digests) - digests_before:
@@ -2479,7 +2481,7 @@ def capture_reference_cells(
                     results,
                     published,
                     masked_regions=pin.masked_regions,
-                    )
+                )
                 results.update(retried.results)
         for requirement_id, artifact_path in published.items():
             result = results[requirement_id]
