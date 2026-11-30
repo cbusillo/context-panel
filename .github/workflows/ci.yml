@@ -203,6 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
+          df -h .
           export CONTEXT_PANEL_SHARED_VIEW_SOURCE_ROOT="${GITHUB_WORKSPACE}"
           export CONTEXT_PANEL_SHARED_VIEW_UI_TEST_SOURCE="${GITHUB_WORKSPACE}/Tests/ContextPanelCompanionSharedViewCaptureUITests"
           xcodegen generate \
@@ -211,21 +212,29 @@ jobs:
             --project "${GITHUB_WORKSPACE}"
           build_simulator() {
             xcodebuild -project ContextPanel.xcodeproj -scheme "$1" -configuration Release \
-              -destination "$2" -derivedDataPath "$3" CODE_SIGNING_ALLOWED=NO build
+              -destination "$2" -derivedDataPath "$3" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           }
           build_ui_tests() {
             xcodebuild -project ContextPanel.xcodeproj \
               -scheme ContextPanelCompanionSharedViewCaptureUITests -configuration Release \
-              -destination "$1" -derivedDataPath "$2" build-for-testing
+              -destination "$1" -derivedDataPath "$2" ARCHS=arm64 build-for-testing
           }
           build_ui_tests 'generic/platform=iOS Simulator' .build/ios-derived-data
           build_ui_tests 'generic/platform=visionOS Simulator' .build/visionos-derived-data
           build_simulator ContextPanelWatch 'generic/platform=watchOS Simulator' .build/watchos-derived-data
           build_simulator ContextPanelTV 'generic/platform=tvOS Simulator' .build/tvos-derived-data
+          # Capture uses Build/Products, including the XCTest bundles and test-run files.
+          df -h .
+          for derived in .build/{ios,visionos,watchos,tvos}-derived-data; do
+            rm -rf -- "$derived/Build/Intermediates.noindex" "$derived/ModuleCache.noindex" "$derived/Index.noindex"
+          done
+          df -h .
 
       - name: Capture simulator cells
         run: |
           set -euo pipefail
+          sysctl vm.swapusage
+          trap 'df -h .; sysctl vm.swapusage' EXIT
           xcrun simctl list --json >"${RUNNER_TEMP}/simctl-catalog.json"
           products() { echo "${GITHUB_WORKSPACE}/.build/$1-derived-data/Build/Products"; }
           test_run() {

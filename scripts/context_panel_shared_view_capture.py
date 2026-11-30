@@ -106,8 +106,7 @@ MAX_SIMULATOR_DEVICE_COUNT = 256
 SIMCTL_CREATE_TIMEOUT = 30
 SIMCTL_BOOT_TIMEOUT = 60
 SIMCTL_BOOTSTATUS_TIMEOUT = 300
-SIMCTL_INSTALL_TIMEOUT = 120
-SIMCTL_VISIONOS_INSTALL_TIMEOUT = 300
+SIMCTL_INSTALL_TIMEOUT = 300
 SIMCTL_CONTAINER_TIMEOUT = 300
 SIMCTL_TERMINATE_TIMEOUT = 30
 SIMCTL_UI_TIMEOUT = 30
@@ -1976,11 +1975,6 @@ def _capture_profile(
             cleanup_target = simulator_id or next(iter(new_ids))
             cleanup_target_observer(cleanup_target)
 
-    install_timeout = (
-        SIMCTL_VISIONOS_INSTALL_TIMEOUT
-        if profile.name == "visionos"
-        else SIMCTL_INSTALL_TIMEOUT
-    )
     bootstatus_timeout = (
         SIMCTL_VISIONOS_BOOTSTATUS_TIMEOUT
         if profile.name == "visionos"
@@ -1989,7 +1983,7 @@ def _capture_profile(
     prerequisites = (
         ("boot", SIMCTL_BOOT_TIMEOUT, "simctl-boot"),
         ("bootstatus", bootstatus_timeout, "simctl-bootstatus"),
-        ("install", install_timeout, "simctl-install"),
+        ("install", SIMCTL_INSTALL_TIMEOUT, "simctl-install"),
     )
     if lifecycle_error is None and simulator_id is not None:
         for verb, timeout, error_base in prerequisites:
