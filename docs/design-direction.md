@@ -183,10 +183,11 @@ The native macOS app should stay a work-focused sidebar-and-detail window:
   and troubleshooting.
 
 The read-only iPhone, iPad, and visionOS companion leads with the shared account
-overview. It uses the Mac's account table only when the window is at least 900
-points wide (the Mac account pane); narrower windows, including iPad portrait,
-use the stacked account rows. One "Sync and settings" row opens the sync status,
-widget preview, pace details, and settings, which use an adaptive composition:
+overview. It uses the Mac's account table when its columns fit after page padding
+and the content-width cap. The folded Duo and narrow iPad windows use stacked
+account rows. The unfolded Duo can use the same table as a wide iPad. One
+"Sync and settings" row opens the sync status, widget preview, pace details,
+and settings, which use an adaptive composition:
 
 - iPhone keeps the existing full-width single column with 16-point page padding
   in every orientation.

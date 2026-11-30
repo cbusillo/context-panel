@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Capture isolated fixture windows
@@ -316,7 +316,7 @@ jobs:
         run: xcodebuild -version
 
       - name: Set up uv for release approval policy lint
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
 
       - name: Verify environment metadata read capability
         if: ${{ github.repository == 'cbusillo/context-panel' }}
