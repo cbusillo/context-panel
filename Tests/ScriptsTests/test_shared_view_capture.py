@@ -1245,6 +1245,18 @@ class SharedViewCaptureTests(unittest.TestCase):
         )
         return {key: item for key, item in results.items() if str(item["surface"]).startswith("watchos.")}
 
+    def test_selected_profile_renders_all_its_cells_without_booting_other_profiles(self) -> None:
+        self.write_config(("visionos", "watchos"))
+        runner = FakeRunner()
+        results = capture_reference_cells(
+            self.config_path, self.root / "rendered", only_profile="visionos", runner=runner,
+            sleeper=self.sleeps.append, now=lambda: FIXED_NOW, simulator_pins_path=self.write_pins(),
+        )
+        self.assertEqual({(item["surface"], item["cellID"]) for item in results.values()},
+                         {(f"visionos.{kind}", cell) for kind in ("app", "widget") for cell in ("baseline", "stress")})
+        self.assertEqual({item["status"] for item in results.values()}, {"captured"})
+        self.assertEqual(sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in runner.calls), 1)
+
     def test_reference_visionos_cells_share_one_simulator_without_erasing_it(self) -> None:
         self.write_config(("visionos",))
         runner = FakeRunner()

@@ -29,12 +29,12 @@ using the TestFlight build.
 ## Reference images
 
 Every shared-view cell has a committed reference PNG at
-`Tests/SharedViewReferences/<surface>/<cell>.png`. Two CI jobs draw the cells
-and compare them with
+`Tests/SharedViewReferences/<surface>/<cell>.png`. CI draws the cells
+and compares them with
 [`scripts/context-panel-shared-view-references.py`](../scripts/context-panel-shared-view-references.py):
-`shared-view-references` renders the macOS cells on the host, and
-`shared-view-simulator-references` builds the Release simulator products and
-captures the iOS, iPadOS, visionOS, watchOS and tvOS cells. A cell matches when
+`shared-view-references` renders the macOS cells on the host. Each
+`simulator-capture` job builds and captures one pinned profile on a fresh
+standard Mac runner. A cell matches when
 its size is the same and only a few pixels differ beyond a small per-channel
 tolerance (the constants live in
 [`scripts/context_panel_shared_view_references.py`](../scripts/context_panel_shared_view_references.py)).
@@ -43,8 +43,7 @@ A changed or missing reference fails the job.
 The jobs run only when a change can affect them (see
 [`scripts/ci-change-scope.py`](../scripts/ci-change-scope.py)).
 `shared-view-references` runs on pull requests and merge-train candidates.
-`shared-view-simulator-references` takes about an hour, so it does not: it runs
-after a change lands on `main`, one run at a time with a newer merge replacing a
+`shared-view-simulator-references` runs after a change lands on `main`, one run at a time with a newer merge replacing a
 running one, and on a manual CI run. The exception is a pull request that
 changes a committed reference image: the look of a cell changed, so that pull
 request also runs the simulator job and re-records every surface before it
@@ -53,7 +52,11 @@ titled "Simulator reference images fail on main", or comments on the open one,
 naming the changed cells; the next passing run on `main` closes it
 ([`scripts/ci-reference-failure-issue.py`](../scripts/ci-reference-failure-issue.py)).
 A change that alters only the simulator cells still surfaces through that
-issue after it lands. Runner image drift shows up in the next of these runs. The capture
+issue after it lands. Runner image drift shows up in the next of these runs. The named `shared-view-simulator-references` job joins the five profile artifacts
+from the same run, checks that every required cell is present and has distinct
+pixels, and compares all cells to the references. A failed profile keeps that
+job red. Retry the failed profile jobs on the original run to reuse the successful
+captures. The capture
 retries failed cells once in a fresh simulator when others on that platform
 captured. If app installation times out before capture, it retries that platform
 once after clean shutdown and verified deletion of the first simulator. App Store submission refuses

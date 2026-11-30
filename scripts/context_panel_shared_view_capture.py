@@ -2367,6 +2367,16 @@ class _TimedRunner:
         return result
 
 
+def verify_distinct_capture_pixels(images: list[Path]) -> None:
+    """Recheck pixel identity across profiles captured on separate runners."""
+    owners: dict[str, Path] = {}
+    for image in images:
+        digest = _png_snapshot(image).pixel_digest
+        if digest in owners:
+            raise SharedViewCaptureError(f"duplicate simulator captures: {owners[digest]} and {image}")
+        owners[digest] = image
+
+
 def capture_reference_cells(
     config_path: Path,
     output_root: Path,
@@ -2376,9 +2386,10 @@ def capture_reference_cells(
     now: Callable[[], datetime] = utc_now,
     matrix_path: Path = DEFAULT_MATRIX_PATH,
     surface_policy_path: Path = DEFAULT_SURFACE_POLICY_PATH,
+    only_profile: str | None = None,
     simulator_pins_path: Path = DEFAULT_SIMULATOR_PINS_PATH,
 ) -> dict[str, dict[str, object]]:
-    """Capture every simulator cell of the matrix the way the release capture does.
+    """Capture the matrix or the requested simulator profile using the release capture path.
 
     Each captured cell is written to ``<output_root>/<surface>/<cell>.png`` for
     comparison with its committed reference. A profile whose runtime or device is
@@ -2394,7 +2405,7 @@ def capture_reference_cells(
     groups: dict[str, list[CaptureRequirement]] = {name: [] for name in SUPPORTED_PROFILES}
     for surface in matrix.surfaces:
         profile_name = _profile_for_surface(surface.id)
-        if profile_name is None:
+        if profile_name is None or (only_profile is not None and profile_name != only_profile):
             continue  # macOS cells are drawn on the host.
         for cell in surface.cells:
             groups[profile_name].append(

@@ -39,6 +39,7 @@ from context_panel_shared_view_capture import (  # noqa: E402
     SimulatorPins,
     capture_reference_cells,
     load_simulator_pins,
+    verify_distinct_capture_pixels,
 )
 from context_panel_shared_view_matrix import SharedViewEvidenceError  # noqa: E402
 
@@ -52,6 +53,7 @@ def capture_config(
     ios_ui_test_run: str,
     visionos_ui_test_run: str,
     pins: SimulatorPins | None = None,
+    only_profile: str | None = None,
 ) -> dict[str, Any]:
     """Select each profile's pinned simulator, failing when the runner lacks it.
 
@@ -65,6 +67,8 @@ def capture_config(
         raise ReferenceImageError("simulator catalog is invalid")
     output: dict[str, Any] = {}
     for name, profile in SIMULATOR_CAPTURE_PROFILES.items():
+        if only_profile is not None and name != only_profile:
+            continue
         bundle = bundles.get(name)
         if not isinstance(bundle, str) or not Path(bundle).is_absolute():
             raise ReferenceImageError("capture profile input is invalid")
@@ -136,6 +140,7 @@ def _capture_config(arguments: argparse.Namespace) -> int:
         },
         arguments.ios_ui_test_run,
         arguments.visionos_ui_test_run,
+        only_profile=arguments.profile,
     )
     Path(arguments.output).write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 0
@@ -171,11 +176,12 @@ def _render_simulator(arguments: argparse.Namespace) -> int:
         Path(arguments.config),
         Path(arguments.output),
         matrix_path=Path(arguments.matrix),
+        only_profile=arguments.profile,
     )
     for result in sorted(results.values(), key=lambda item: str(item["requirementID"])):
         error = f" {result['errorCode']}" if result["errorCode"] else ""
         print(f"{result['status']}: {result['surface']}/{result['cellID']}.png{error}")
-    return 0 if all(result["status"] == "captured" for result in results.values()) else 1
+    return 0 if results and all(result["status"] == "captured" for result in results.values()) else 1
 
 
 def _compare(arguments: argparse.Namespace) -> int:
@@ -189,6 +195,8 @@ def _compare(arguments: argparse.Namespace) -> int:
         return 2
     rendered_root = Path(arguments.rendered)
     reference_root = Path(arguments.references)
+    if arguments.simulator:
+        verify_distinct_capture_pixels([rendered_root / cell.relative_path for cell in cells if cell.surface not in HOST_SURFACES])
     results = compare(cells, rendered_root, reference_root)
     for result in results:
         changed = "" if result.changed_pixels is None else f" ({result.changed_pixels} pixels differ)"
@@ -218,12 +226,13 @@ def main(argv: list[str] | None = None) -> int:
 
     config = commands.add_parser("capture-config", help="select each profile's pinned simulator")
     config.add_argument("--catalog", required=True, help="xcrun simctl list --json output")
-    config.add_argument("--ios-app", required=True)
-    config.add_argument("--ios-ui-test-run", required=True)
-    config.add_argument("--visionos-app", required=True)
-    config.add_argument("--visionos-ui-test-run", required=True)
-    config.add_argument("--watchos-app", required=True)
-    config.add_argument("--tvos-app", required=True)
+    config.add_argument("--profile", choices=SIMULATOR_CAPTURE_PROFILES)
+    config.add_argument("--ios-app", default="")
+    config.add_argument("--ios-ui-test-run", default="")
+    config.add_argument("--visionos-app", default="")
+    config.add_argument("--visionos-ui-test-run", default="")
+    config.add_argument("--watchos-app", default="")
+    config.add_argument("--tvos-app", default="")
     config.add_argument("--output", required=True)
     config.set_defaults(handler=_capture_config)
 
@@ -234,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     render.set_defaults(handler=_render_host)
 
     simulator = commands.add_parser("render-simulator", help="capture the simulator cells")
+    simulator.add_argument("--profile", choices=SIMULATOR_CAPTURE_PROFILES)
     simulator.add_argument("--config", required=True, help="capture config from capture-config")
     simulator.add_argument("--output", required=True, help="directory for <surface>/<cell>.png")
     simulator.add_argument("--matrix", default=str(DEFAULT_MATRIX_PATH))
