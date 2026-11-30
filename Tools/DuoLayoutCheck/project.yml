@@ -1,0 +1,33 @@
+name: DuoLayoutCheck
+targets:
+  DuoCheckHost:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [Host.swift]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinycomputers.fixture.duocheckhost
+        CODE_SIGN_IDENTITY: "-"
+  DuoPoseTests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [DuoPoseTests.swift]
+    dependencies:
+      - target: DuoCheckHost
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.shinycomputers.fixture.duoposetests
+        TEST_TARGET_NAME: DuoCheckHost
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  DuoPoseTests:
+    build:
+      targets:
+        DuoCheckHost: all
+        DuoPoseTests: [test]
+    test:
+      targets: [DuoPoseTests]

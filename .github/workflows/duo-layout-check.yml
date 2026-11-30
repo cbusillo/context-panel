@@ -1,0 +1,58 @@
+name: Focused Duo layout check
+on:
+  push:
+    branches: [work/duo-layout-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Build the existing isolated account fixture
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          uv run scripts/capture-app-store-screenshots.py prepare
+          xcodebuild -quiet -project .build/app-store-capture/project/ContextPanel.xcodeproj \
+            -scheme ContextPanelCompanion -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath .build/duo-app ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Verify the two displays and the selected account
+        run: |
+          set -euo pipefail
+          export DUO_OUTPUT="$PWD/.build/duo-evidence"
+          mkdir -p "$DUO_OUTPUT"
+          udid=$(xcrun simctl create "Context Panel Duo $GITHUB_RUN_ID" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          trap 'xcrun simctl shutdown "$udid" || true; xcrun simctl delete "$udid"' EXIT
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          app='.build/duo-app/Build/Products/Debug-iphonesimulator/Context Panel.app'
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch "$udid" com.shinycomputers.contextpanel.screenshots.contextpanelcompanion
+          sleep 3
+          xcrun simctl io "$udid" enumerate > "$DUO_OUTPUT/displays.txt"
+          xcrun simctl io "$udid" screenshot --display=1 "$DUO_OUTPUT/00-initial-outer.png"
+          hub=$(find "$DEVELOPER_DIR/.." -type d -name DeviceHub.app -print -quit)
+          if [[ -z "$hub" ]]; then hub=$(osascript -e 'POSIX path of (path to application "DeviceHub")'); fi
+          open -a "$hub" --args -CurrentDeviceUDID "$udid"
+          export TEST_RUNNER_DUO_HUB_ID
+          TEST_RUNNER_DUO_HUB_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$hub/Contents/Info.plist")
+          export TEST_RUNNER_DUO_UDID="$udid" TEST_RUNNER_DUO_OUTPUT="$DUO_OUTPUT"
+          mkdir -p .build/duo-driver
+          cp Tools/DuoLayoutCheck/* .build/duo-driver/
+          xcodegen generate --spec .build/duo-driver/project.yml
+          xcodebuild -quiet -project .build/duo-driver/DuoLayoutCheck.xcodeproj -scheme DuoPoseTests \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/duo-host \
+            -parallel-testing-enabled NO -resultBundlePath .build/duo.xcresult test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: duo-layout
+          path: .build/duo-evidence
+          if-no-files-found: warn
