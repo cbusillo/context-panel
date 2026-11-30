@@ -1,4 +1,5 @@
 import CoreGraphics
+import ContextPanelSettingsUI
 import Testing
 
 @testable import ContextPanelCompanionSupport
@@ -136,24 +137,30 @@ import Testing
     )
 }
 
-/// iPhone 393, iPad mini portrait 744, iPad portrait 834: too narrow for the Mac table's columns.
-@Test(arguments: [393, 744, 834] as [CGFloat])
-func companionLayoutPolicyStacksAccountsBelowTheMacPaneWidth(width: CGFloat) {
-    #expect(!CompanionLayoutPolicy.usesAccountTable(width: width))
+/// These are view widths, including the page padding. The inner Duo's vertical toolbar
+/// takes part of the display, but the remaining space can still hold the actual table.
+@Test(arguments: [
+    (CGFloat(393), CompanionLayoutPlatform.phone, false),
+    (CGFloat(868), .phone, true),
+    (CGFloat(744), .pad, false),
+    (CGFloat(834), .pad, false),
+    (CGFloat(1_194), .pad, true),
+])
+func companionOverviewFitsTheTableToItsContent(width: CGFloat, platform: CompanionLayoutPlatform, fits: Bool) {
+    #expect(CompanionLayoutPolicy.usesAccountTable(width: width, platform: platform,
+        minimumTableWidth: AccountDashboardPanel.minimumTableWidth, usesAccessibilityTextSizes: false) == fits)
 }
 
-/// iPad landscape 1194 has room for the table.
-@Test func companionLayoutPolicyUsesTheAccountTableInIPadLandscape() {
-    #expect(CompanionLayoutPolicy.usesAccountTable(width: 1_194))
-}
-
-@Test func companionLayoutPolicySwitchesToTheAccountTableAtTheMacPaneWidth() {
-    let threshold = CompanionLayoutPolicy.accountTableMinimumWidth
-    #expect(!CompanionLayoutPolicy.usesAccountTable(width: threshold - 1))
-    #expect(CompanionLayoutPolicy.usesAccountTable(width: threshold))
-}
-
-@Test func companionLayoutPolicyStacksAccountsForInvalidWidths() {
-    #expect(!CompanionLayoutPolicy.usesAccountTable(width: .nan))
-    #expect(!CompanionLayoutPolicy.usesAccountTable(width: .infinity))
+@Test func companionOverviewKeepsTheAccountNameColumnAndHonorsAccessibilityText() {
+    let columns = AccountDashboardPanel.minimumTableWidth
+    let width = columns + 2 * CompanionLayoutPolicy.pagePadding(platform: .phone)
+    func fits(_ width: CGFloat, accessibility: Bool = false) -> Bool {
+        CompanionLayoutPolicy.usesAccountTable(width: width, platform: .phone,
+            minimumTableWidth: columns, usesAccessibilityTextSizes: accessibility)
+    }
+    #expect(!fits(width - 1))
+    #expect(fits(width))
+    #expect(!fits(width, accessibility: true))
+    #expect(!fits(.nan))
+    #expect(!fits(.infinity))
 }

@@ -227,7 +227,10 @@ private struct CompanionRootView: View {
                                     #endif
                                 #else
                                 AccountDashboardPanel(overview: accountOverview(at: companionFixedPresentationDate ?? context.date), now: companionFixedPresentationDate ?? context.date,
-                                    compact: !CompanionLayoutPolicy.usesAccountTable(width: geometry.size.width),
+                                    compact: !CompanionLayoutPolicy.usesAccountTable(
+                                        width: geometry.size.width, platform: layoutPlatform,
+                                        minimumTableWidth: AccountDashboardPanel.minimumTableWidth,
+                                        usesAccessibilityTextSizes: dynamicTypeSize.isAccessibilitySize),
                                     openAccount: { accountPath.append(.account($0.id)) },
                                     openDeadlines: { accountPath.append(.deadlines) })
                                     #if CONTEXT_PANEL_SCREENSHOTS
