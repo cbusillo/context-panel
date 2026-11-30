@@ -53,7 +53,10 @@ jobs:
           echo "Using Device Hub at $hub"
           open -a "$hub" --args -CurrentDeviceUDID "$udid"
           pose() {
-            .build/duo-pose "$1" "Context Panel Duo $GITHUB_RUN_ID"
+            local pid
+            pid=$(pgrep -x DeviceHub | head -1)
+            ps -p "$pid" -o pid,comm
+            .build/duo-pose "$1" "Context Panel Duo $GITHUB_RUN_ID" "$udid" "$pid"
             sleep 5
           }
           capture() {
