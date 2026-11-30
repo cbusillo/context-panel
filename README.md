@@ -86,3 +86,29 @@ Antigravity connector setup, and current provider behavior are maintained in
 visible-limit probe design and redaction boundaries are documented in
 [Local Limit Probe Design](docs/local-limit-probe.md).
 Shell probes do not prove [signed-runtime behavior](docs/validation-authority.md#validation).
+
+## Security reporting
+
+Use the repository's [security policy](https://github.com/cbusillo/context-panel/security/policy) to report a vulnerability.
+
+Include the device and OS version. Omit session cookies, account email
+addresses, and usage exports.
+
+### Supported versions
+
+Only the latest release is supported. Fixes ship in a new release built
+from `main`.
+
+### Scope
+
+Relevant reports include:
+
+- account credentials or session data stored or sent outside the device in
+  a way the app does not describe;
+- companion sync exposing usage data to another Apple account or device;
+- credentials or account details showing up in logs, widgets, or crash
+  reports; and
+- dependency, release signing, or GitHub Actions supply-chain problems.
+
+Problems in OpenAI, Anthropic, or Google accounts or services should go to
+that provider.
