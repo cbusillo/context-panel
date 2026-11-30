@@ -11,10 +11,18 @@ final class DuoPoseTests: XCTestCase {
         let id = try XCTUnwrap(env["DUO_UDID"])
         let output = URL(fileURLWithPath: try XCTUnwrap(env["DUO_OUTPUT"]))
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(env["DUO_HUB_ID"]))
-        host.activate()
+        func note(_ text: String) {
+            XCTContext.runActivity(named: text) { _ in }
+        }
+        note("Configured host UI test for \(id), Device Hub state \(host.state.rawValue)")
 
         func saveTree(_ name: String) throws {
-            try host.debugDescription.write(to: output.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+            let tree = host.debugDescription
+            let attachment = XCTAttachment(string: tree)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            try tree.write(to: output.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
         }
         func simctl(_ args: [String]) throws -> String {
             let p = Process()
@@ -47,6 +55,7 @@ final class DuoPoseTests: XCTestCase {
             _ = try simctl(["io", id, "screenshot", "--display=\(display)", output.appendingPathComponent(name + ".png").path])
         }
 
+        if host.state == .notRunning { host.activate() }
         try saveTree("initial")
         try pose("Closed")
         let overview = try simctl(["launch", id, fixture])

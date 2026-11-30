@@ -44,6 +44,7 @@ jobs:
           xcrun simctl io "$udid" screenshot --display=1 "$DUO_OUTPUT/00-initial-outer.png"
           hub=$(find "$DEVELOPER_DIR/.." -type d -name DeviceHub.app -print -quit)
           if [[ -z "$hub" ]]; then hub=$(osascript -e 'POSIX path of (path to application "DeviceHub")'); fi
+          echo "Using Device Hub at $hub"
           open -a "$hub" --args -CurrentDeviceUDID "$udid"
           export TEST_RUNNER_DUO_HUB_ID
           TEST_RUNNER_DUO_HUB_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$hub/Contents/Info.plist")
@@ -51,9 +52,16 @@ jobs:
           mkdir -p .build/duo-driver
           cp Tools/DuoLayoutCheck/* .build/duo-driver/
           xcodegen generate --spec .build/duo-driver/project.yml
-          xcodebuild -quiet -project .build/duo-driver/DuoLayoutCheck.xcodeproj -scheme DuoPoseTests \
+          xcodebuild -project .build/duo-driver/DuoLayoutCheck.xcodeproj -scheme DuoPoseTests \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/duo-host \
-            -parallel-testing-enabled NO -resultBundlePath .build/duo.xcresult test
+            -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath .build/duo.xcresult test
+      - name: Read the native test result
+        if: always()
+        run: |
+          if [[ -d .build/duo.xcresult ]]; then
+            xcrun xcresulttool get test-results summary --path .build/duo.xcresult | tee .build/duo-evidence/result.json
+            xcrun xcresulttool export attachments --path .build/duo.xcresult --output-path .build/duo-evidence/attachments
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
