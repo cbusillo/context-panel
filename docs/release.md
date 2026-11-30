@@ -331,8 +331,8 @@ checkout-scoped layouts.
 Release and App Store Connect upload jobs use GitHub's hosted `xcode-27`
 runner. Before signing or archiving, `scripts/validate-release-xcode.sh`
 verifies that the selected Xcode is on the supported major version. The
-unsigned universal Mac build uses the same runner and guard. The reference
-image jobs use the Xcode and simulator runtimes in
+unsigned universal Mac build uses the same runner and guard. The hosted release, archive and reference-image jobs select the same Xcode
+installation. The Xcode and simulator runtime pins live in
 [`Config/ContextPanelSharedViewSimulators.json`](../Config/ContextPanelSharedViewSimulators.json).
 
 Apple accepts Xcode 27 builds and requires SDK 27 or later for iOS, iPadOS,
