@@ -14,6 +14,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check existing Device Hub UI access
+        run: |
+          set -euo pipefail
+          mkdir -p .build/duo-evidence
+          xcrun swiftc Tools/DuoLayoutCheck/Pose.swift -o .build/duo-pose
+          .build/duo-pose preflight unused 2>&1 | tee .build/duo-evidence/pose-preflight.txt
       - uses: astral-sh/setup-uv@v7
       - name: Build the existing isolated account fixture
         run: |
@@ -46,23 +52,15 @@ jobs:
           if [[ -z "$hub" ]]; then hub=$(osascript -e 'POSIX path of (path to application "DeviceHub")'); fi
           echo "Using Device Hub at $hub"
           open -a "$hub" --args -CurrentDeviceUDID "$udid"
-          export TEST_RUNNER_DUO_HUB_ID
-          TEST_RUNNER_DUO_HUB_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$hub/Contents/Info.plist")
-          export TEST_RUNNER_DUO_UDID="$udid" TEST_RUNNER_DUO_OUTPUT="$DUO_OUTPUT"
-          mkdir -p .build/duo-driver
-          cp Tools/DuoLayoutCheck/* .build/duo-driver/
-          xcodegen generate --spec .build/duo-driver/project.yml
-          host=(-project .build/duo-driver/DuoLayoutCheck.xcodeproj -scheme DuoPoseTests -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/duo-host -parallel-testing-enabled NO)
-          xcodebuild -quiet "${host[@]}" build-for-testing
           pose() {
-            xcodebuild "${host[@]}" -only-testing:"DuoPoseTests/DuoPoseTests/$1" -collect-test-diagnostics never -resultBundlePath ".build/pose-$1.xcresult" test-without-building
-            sleep 4
+            .build/duo-pose "$1" "Context Panel Duo $GITHUB_RUN_ID"
+            sleep 5
           }
           capture() {
             xcrun simctl io "$udid" enumerate > "$DUO_OUTPUT/$2-displays.txt"
             xcrun simctl io "$udid" screenshot --display="$1" "$DUO_OUTPUT/$2.png"
           }
-          pose testOpen
+          pose Open
           capture 3 02-open-overview
           fixture=com.shinycomputers.contextpanel.screenshots.contextpanelcompanion
           xcrun simctl terminate "$udid" "$fixture"
@@ -70,19 +68,9 @@ jobs:
           pid=${detail##*: }
           sleep 5
           capture 3 03-open-detail
-          pose testClose
+          pose Closed
           capture 1 04-folded-detail
           xcrun simctl spawn "$udid" launchctl list | awk -v pid="$pid" -v app="$fixture" '$1==pid && index($0,app){ print; found=1 } END {exit !found}' > "$DUO_OUTPUT/detail-process.txt"
-      - name: Read native pose results
-        if: always()
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for result in .build/pose-*.xcresult; do
-            name=$(basename "$result" .xcresult)
-            xcrun xcresulttool get test-results summary --path "$result" | tee ".build/duo-evidence/$name.json"
-            xcrun xcresulttool export attachments --path "$result" --output-path ".build/duo-evidence/$name"
-          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
