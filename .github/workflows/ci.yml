@@ -207,13 +207,16 @@ jobs:
           if [[ "$platform" == ios || "$platform" == visionos ]]; then
             scheme=ContextPanelCompanionSharedViewCaptureUITests
             action=build-for-testing
+            # The UI test launches the app with its CloudKit simulator entitlements.
+            signing_allowed=YES
           else
             action=build
+            signing_allowed=NO
           fi
           derived="$GITHUB_WORKSPACE/.build/simulator"
           xcodebuild -project ContextPanel.xcodeproj -scheme "$scheme" -configuration Release \
             -destination "generic/platform=$destination" -derivedDataPath "$derived" \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$action"
+            ARCHS=arm64 CODE_SIGNING_ALLOWED="$signing_allowed" "$action"
           products="$derived/Build/Products"
           inputs=("--$platform-app" "$products/Release-$sdk/Context Panel.app")
           if [[ "$action" == build-for-testing ]]; then
