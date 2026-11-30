@@ -262,6 +262,7 @@ class FakeRunner:
         self.baseline_screenshot_count = 0
         self.screenshot_destinations_absent: list[bool] = []
         self.xcuitest_environments: list[dict[str, str]] = []
+        self.stopped_after_xctest = False
         self.created_simulator_id: str | None = None
         self.created_simulator_name: str | None = None
         self.created_device_type: str | None = None
@@ -291,6 +292,10 @@ class FakeRunner:
             return CommandResult(124, "", self.private_stderr, timed_out=True)
         if self.fail_at == verb:
             return CommandResult(1, "", self.private_stderr)
+        if verb == "bootstatus" and "-b" in args:
+            self.stopped_after_xctest = False
+        if verb == "get_app_container" and self.stopped_after_xctest:
+            return CommandResult(149, "", "Unable to lookup in current state: Shutdown")
         if args and args[0] == "xcodebuild":
             xctestrun_path = Path(args[args.index("-xctestrun") + 1])
             with xctestrun_path.open("rb") as stream:
@@ -304,6 +309,7 @@ class FakeRunner:
                 capture_module.VISIONOS_UI_TEST_ENVIRONMENT["url"]
             ]
             Path(args[args.index("-resultBundlePath") + 1]).mkdir()
+            self.stopped_after_xctest = True
             return CommandResult(0, "", "")
         if args[:3] == ["xcrun", "xcresulttool", "export"]:
             output_directory = Path(args[args.index("--output-path") + 1])
@@ -498,6 +504,26 @@ class FakeRunner:
         return png_bytes(color=color, bit_depth=self.png_bit_depth)
 
 
+
+
+class FailureEvidenceTests(unittest.TestCase):
+    def test_failed_xctest_keeps_its_reason_even_without_a_result_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            diagnostics = root / "diagnostics"
+            bundle = root / ".ios-cell.xcresult"
+            args = ["xcodebuild", "test-without-building", "-resultBundlePath", str(bundle)]
+            failed = CommandResult(65, "", "error: runner could not launch the fixture")
+            runner = mock.Mock()
+            timed = capture_module._TimedRunner(runner, diagnostics)
+            runner.run.return_value = failed
+            self.assertEqual(timed.run(args, timeout=10), failed)
+            self.assertIn("runner could not launch the fixture", (diagnostics / "ios-cell.txt").read_text())
+            bundle.mkdir()
+            summary = {"testFailures": [{"failureText": "fixture was not in foreground"}]}
+            runner.run.side_effect = [failed, CommandResult(0, json.dumps(summary), "")]
+            self.assertEqual(timed.run(args, timeout=10), failed)
+            self.assertEqual(json.loads((diagnostics / "ios-cell.json").read_text()), summary)
 
 
 class SharedViewCaptureTests(unittest.TestCase):
@@ -888,10 +914,10 @@ class SharedViewCaptureTests(unittest.TestCase):
         install_calls = [
             (args, timeout) for args, timeout in runner.calls if args[2] == "install"
         ]
-        self.assertEqual([300], [timeout for _, timeout in install_calls])
-        self.assertEqual([300], [
+        self.assertEqual([capture_module.SIMCTL_INSTALL_TIMEOUT], [timeout for _, timeout in install_calls])
+        self.assertEqual({capture_module.SIMCTL_BOOTSTATUS_TIMEOUT}, {
             timeout for args, timeout in runner.calls if args[2] == "bootstatus"
-        ])
+        })
         self.assertEqual([capture_module.SIMCTL_CONTAINER_TIMEOUT] * 3, [
             timeout for args, timeout in runner.calls if args[2] == "get_app_container"
         ])
@@ -1245,6 +1271,18 @@ class SharedViewCaptureTests(unittest.TestCase):
         )
         return {key: item for key, item in results.items() if str(item["surface"]).startswith("watchos.")}
 
+    def test_selected_profile_renders_all_its_cells_without_booting_other_profiles(self) -> None:
+        self.write_config(("visionos", "watchos"))
+        runner = FakeRunner()
+        results = capture_reference_cells(
+            self.config_path, self.root / "rendered", only_profile="visionos", runner=runner,
+            sleeper=self.sleeps.append, now=lambda: FIXED_NOW, simulator_pins_path=self.write_pins(),
+        )
+        self.assertEqual({(item["surface"], item["cellID"]) for item in results.values()},
+                         {(f"visionos.{kind}", cell) for kind in ("app", "widget") for cell in ("baseline", "stress")})
+        self.assertEqual({item["status"] for item in results.values()}, {"captured"})
+        self.assertEqual(sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in runner.calls), 1)
+
     def test_reference_visionos_cells_share_one_simulator_without_erasing_it(self) -> None:
         self.write_config(("visionos",))
         runner = FakeRunner()
@@ -1292,7 +1330,16 @@ class SharedViewCaptureTests(unittest.TestCase):
         self.assertEqual(1, len(failures))
         self.assertEqual({"captured"}, {item["status"] for item in watch.values()})
 
-    def test_a_profile_where_every_cell_fails_is_not_retried(self) -> None:
+    def test_a_timed_out_install_can_recover_only_after_the_simulator_is_deleted(self) -> None:
+        for persisted in (False, True):
+            with self.subTest(persisted=persisted):
+                runner = FakeRunner(timeout_at_call=("install", 1), persist_after_delete=persisted)
+                watch = self.capture_watch_references(runner)
+                self.assertEqual({"unknown" if persisted else "captured"}, {item["status"] for item in watch.values()})
+                creates = sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in runner.calls)
+                self.assertEqual(1 if persisted else 2, creates)
+
+    def test_a_failed_boot_is_not_retried(self) -> None:
         runner = FakeRunner(fail_at="boot")
 
         watch = self.capture_watch_references(runner)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-required_major="26"
+required_major="27"
 
 usage() {
 	cat <<'USAGE'
@@ -55,7 +55,7 @@ if [[ "$major" != "$required_major" ]]; then
 Release/upload jobs require Xcode $required_major.x.
 Current Xcode major is $major.
 
-Use an explicit macos-$required_major runner/image for App Store compatible
+Use a hosted runner with Xcode $required_major for App Store compatible
 uploads. Update this gate only after App Store Connect release notes or a
 controlled upload canary confirm that the newer Xcode train is accepted.
 EOF

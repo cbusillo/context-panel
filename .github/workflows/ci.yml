@@ -28,7 +28,7 @@ env:
 jobs:
   app-store-mac-capture:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_store_mac_capture }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -58,6 +58,7 @@ jobs:
       product: ${{ steps.scope.outputs.product }}
       references: ${{ steps.scope.outputs.references }}
       simulator_references: ${{ steps.scope.outputs.simulator_references }}
+      simulator_profiles: ${{ steps.scope.outputs.simulator_profiles }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,16 +75,17 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/ci-change-scope.py --event "$EVENT_NAME" --ref "$REF"
-          --pr-base "$PR_BASE_SHA" --before "$BEFORE_SHA" --default-branch "${DEFAULT_BRANCH:-main}"
-          --pr-number "$PR_NUMBER"
+        run: |
+          python3 scripts/ci-change-scope.py --event "$EVENT_NAME" --ref "$REF" \
+            --pr-base "$PR_BASE_SHA" --before "$BEFORE_SHA" --default-branch "${DEFAULT_BRANCH:-main}" \
+            --pr-number "$PR_NUMBER"
+          jq -cr '"simulator_profiles=" + (.profiles | keys | tojson)' Config/ContextPanelSharedViewSimulators.json >> "$GITHUB_OUTPUT"
 
   macos-release:
     # Use Ship's hosted runner/toolchain and universal optimized configuration.
     needs: scope
     if: ${{ needs.scope.outputs.product != 'false' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -92,10 +94,10 @@ jobs:
           fetch-depth: 0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+        run: sudo xcode-select -s "$(python3 scripts/context-panel-shared-view-references.py pinned-xcode)"
 
       - name: Validate Release Xcode
-        run: scripts/validate-release-xcode.sh --required-major 26
+        run: scripts/validate-release-xcode.sh
 
       - name: Install XcodeGen
         run: |
@@ -129,7 +131,7 @@ jobs:
     # (docs/validation-authority.md#reference-images).
     needs: scope
     if: ${{ needs.scope.outputs.references != 'false' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -166,89 +168,105 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  shared-view-simulator-references:
-    # Captures every simulator shared-view cell from fresh Release builds of this
-    # commit and compares them with their committed reference images. App Store
-    # submission requires this job to have passed on the release commit. Xcode, runtimes and devices come from
-    # Config/ContextPanelSharedViewSimulators.json
-    # (docs/validation-authority.md#reference-images). It takes about an hour, so
-    # pull requests and merge-train candidates skip it (scripts/ci-change-scope.py)
-    # and nothing waits for it. On a branch, a newer push replaces a running one.
+  simulator-capture:
     needs: scope
     if: ${{ needs.scope.outputs.simulator_references != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(needs.scope.outputs.simulator_profiles) }}
     concurrency:
-      group: shared-view-simulator-references-${{ github.event_name == 'push' && github.ref || github.run_id }}
+      group: simulator-capture-${{ matrix.profile }}-${{ github.event_name == 'push' && github.ref || github.run_id }}
       cancel-in-progress: true
-    permissions:
-      contents: read
-      issues: write
-    runs-on: macos-26
-    timeout-minutes: 120
+    runs-on: xcode-27
+    timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Select Xcode
         run: sudo xcode-select -s "$(python3 scripts/context-panel-shared-view-references.py pinned-xcode)"
 
-      - name: Install XcodeGen
+      - name: Build and capture one pinned simulator profile
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          export CONTEXT_PANEL_SHARED_VIEW_SOURCE_ROOT="$GITHUB_WORKSPACE"
+          export CONTEXT_PANEL_SHARED_VIEW_UI_TEST_SOURCE="$GITHUB_WORKSPACE/Tests/ContextPanelCompanionSharedViewCaptureUITests"
+          xcodegen generate --spec Config/ContextPanelSharedViewCaptureUITests.yml \
+            --project-root "$GITHUB_WORKSPACE" --project "$GITHUB_WORKSPACE"
+
+          platform="$PROFILE"
+          case "$PROFILE" in
+            ios|ipados) platform=ios; destination='iOS Simulator'; sdk=iphonesimulator ;;
+            visionos) destination='visionOS Simulator'; sdk=xrsimulator ;;
+            watchos) destination='watchOS Simulator'; sdk=watchsimulator; scheme=ContextPanelWatch ;;
+            tvos) destination='tvOS Simulator'; sdk=appletvsimulator; scheme=ContextPanelTV ;;
+          esac
+          if [[ "$platform" == ios || "$platform" == visionos ]]; then
+            scheme=ContextPanelCompanionSharedViewCaptureUITests
+            action=build-for-testing
+            # The UI test launches the app with its CloudKit simulator entitlements.
+            signing_allowed=YES
+          else
+            action=build
+            signing_allowed=NO
           fi
-
-      - name: Build Release simulator products
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          export CONTEXT_PANEL_SHARED_VIEW_SOURCE_ROOT="${GITHUB_WORKSPACE}"
-          export CONTEXT_PANEL_SHARED_VIEW_UI_TEST_SOURCE="${GITHUB_WORKSPACE}/Tests/ContextPanelCompanionSharedViewCaptureUITests"
-          xcodegen generate \
-            --spec Config/ContextPanelSharedViewCaptureUITests.yml \
-            --project-root "${GITHUB_WORKSPACE}" \
-            --project "${GITHUB_WORKSPACE}"
-          build_simulator() {
-            xcodebuild -project ContextPanel.xcodeproj -scheme "$1" -configuration Release \
-              -destination "$2" -derivedDataPath "$3" CODE_SIGNING_ALLOWED=NO build
-          }
-          build_ui_tests() {
-            xcodebuild -project ContextPanel.xcodeproj \
-              -scheme ContextPanelCompanionSharedViewCaptureUITests -configuration Release \
-              -destination "$1" -derivedDataPath "$2" build-for-testing
-          }
-          build_ui_tests 'generic/platform=iOS Simulator' .build/ios-derived-data
-          build_ui_tests 'generic/platform=visionOS Simulator' .build/visionos-derived-data
-          build_simulator ContextPanelWatch 'generic/platform=watchOS Simulator' .build/watchos-derived-data
-          build_simulator ContextPanelTV 'generic/platform=tvOS Simulator' .build/tvos-derived-data
-
-      - name: Capture simulator cells
-        run: |
-          set -euo pipefail
-          xcrun simctl list --json >"${RUNNER_TEMP}/simctl-catalog.json"
-          products() { echo "${GITHUB_WORKSPACE}/.build/$1-derived-data/Build/Products"; }
-          test_run() {
-            find "$(products "$1")" -maxdepth 1 -type f -name 'ContextPanelCompanionSharedViewCaptureUITests_*.xctestrun' -print -quit
-          }
-          python3 scripts/context-panel-shared-view-references.py capture-config \
-            --catalog "${RUNNER_TEMP}/simctl-catalog.json" \
-            --ios-app "$(products ios)/Release-iphonesimulator/Context Panel.app" \
-            --ios-ui-test-run "$(test_run ios)" \
-            --visionos-app "$(products visionos)/Release-xrsimulator/Context Panel.app" \
-            --visionos-ui-test-run "$(test_run visionos)" \
-            --watchos-app "$(products watchos)/Release-watchsimulator/Context Panel.app" \
-            --tvos-app "$(products tvos)/Release-appletvsimulator/Context Panel.app" \
-            --output "${RUNNER_TEMP}/capture-config.json"
-          python3 scripts/context-panel-shared-view-references.py render-simulator \
-            --config "${RUNNER_TEMP}/capture-config.json" \
+          derived="$GITHUB_WORKSPACE/.build/simulator"
+          xcodebuild -project ContextPanel.xcodeproj -scheme "$scheme" -configuration Release \
+            -destination "generic/platform=$destination" -derivedDataPath "$derived" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED="$signing_allowed" "$action"
+          products="$derived/Build/Products"
+          inputs=("--$platform-app" "$products/Release-$sdk/Context Panel.app")
+          if [[ "$action" == build-for-testing ]]; then
+            runs=("$products"/ContextPanelCompanionSharedViewCaptureUITests_*.xctestrun)
+            [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]
+            inputs+=("--$platform-ui-test-run" "${runs[0]}")
+          fi
+          rm -rf -- "$derived/Build/Intermediates.noindex" "$derived/ModuleCache.noindex" "$derived/Index.noindex"
+          df -h .
+          trap 'df -h .; sysctl vm.swapusage' EXIT
+          xcrun simctl list --json > "$RUNNER_TEMP/simctl-catalog.json"
+          tool=scripts/context-panel-shared-view-references.py
+          python3 "$tool" capture-config --profile "$PROFILE" --catalog "$RUNNER_TEMP/simctl-catalog.json" \
+            "${inputs[@]}" --output "$RUNNER_TEMP/capture-config.json"
+          python3 "$tool" render-simulator --profile "$PROFILE" --config "$RUNNER_TEMP/capture-config.json" \
             --output .build/shared-view-rendered
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: simulator-profile-${{ matrix.profile }}
+          path: .build/shared-view-rendered
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
+  # The submission gate reads this job name for the exact release commit.
+  shared-view-simulator-references:
+    needs: [scope, simulator-capture]
+    if: ${{ !cancelled() && needs.simulator-capture.result != 'cancelled' && needs.scope.result == 'success' && needs.scope.outputs.simulator_references != 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: simulator-profile-*
+          path: .build/shared-view-rendered
+          merge-multiple: true
+
       - name: Compare with reference images
+        env:
+          CAPTURE_RESULT: ${{ needs.simulator-capture.result }}
         run: |
           python3 scripts/context-panel-shared-view-references.py compare \
             --rendered .build/shared-view-rendered --simulator \
             --report .build/shared-view-rendered/report.json
+          [[ "$CAPTURE_RESULT" == success ]]
 
       - name: Upload rendered cells
         if: ${{ always() }}
@@ -298,7 +316,7 @@ jobs:
     runs-on: >-
       ${{ fromJSON(github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository &&
-      '["macos-26"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
+      '["xcode-27"]' || '["self-hosted", "macOS", "ARM64", "context-panel"]') }}
 
     steps:
       - name: Record job start

@@ -185,6 +185,32 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.run_compare("--update"), 0)
         self.assertEqual(self.run_compare(), 0)
 
+    def test_combined_simulator_comparison_rejects_missing_and_duplicate_cells(self) -> None:
+        self.matrix.write_text(json.dumps({"surfaces": [
+            {"id": surface, "cells": [{"id": "baseline"}]} for surface in ("ios.app", "ipados.app")
+        ]}))
+        output = self.root / "rendered"
+        first = output / "ios.app/baseline.png"
+        second = output / "ipados.app/baseline.png"
+        for path in (first, second):
+            path.parent.mkdir(parents=True)
+        first.write_bytes(encode_png(12, 8, gradient()))
+        report = self.root / "combined-report.json"
+        args = ["compare", "--simulator", "--report", str(report), "--matrix", str(self.matrix), "--rendered", str(output),
+                "--references", str(self.root / "references"), "--update"]
+        self.assertNotEqual(cli.main(args), 0)
+        self.assertEqual(next(cell["state"] for cell in json.loads(report.read_text())["cells"]
+                              if cell["surface"] == "ipados.app"), "missing-capture")
+        second.write_bytes(encode_png(12, 8, gradient(), row_filter=1))
+        self.assertNotEqual(cli.main(args), 0)
+        self.assertEqual({cell["state"] for cell in json.loads(report.read_text())["cells"]}, {"duplicate-capture"})
+        self.assertFalse((self.root / "references").exists())
+        pixels = gradient()
+        pixels[0] = (255, 255, 255, 255)
+        second.write_bytes(encode_png(12, 8, pixels))
+        self.assertEqual(cli.main(args), 0)
+        self.assertEqual(cli.main(args[:-1]), 0)
+
     def test_an_unknown_surface_is_refused(self) -> None:
         exit_code = cli.main([
             "compare", "--rendered", str(self.root / "rendered"), "--matrix", str(self.matrix), "--surface", "macos.nothing",
@@ -258,6 +284,14 @@ class CaptureConfigTests(unittest.TestCase):
         self.assertNotIn("uiTestRun", config["profiles"]["tvos"])
         self.assertEqual("/tmp/ios.xctestrun", config["profiles"]["ipados"]["uiTestRun"])
         self.assertEqual("/tmp/visionos.xctestrun", config["profiles"]["visionos"]["uiTestRun"])
+
+    def test_profile_config_only_needs_its_own_product_and_device(self) -> None:
+        config = cli.capture_config(
+            self.catalog(without=self.PINS["ipados"][1]), {"ios": self.BUNDLES["ios"]},
+            "/tmp/ios.xctestrun", "", pins=self.pins(), only_profile="ios",
+        )
+        self.assertEqual(set(config["profiles"]), {"ios"})
+        self.assertEqual(config["profiles"]["ios"]["appBundle"], self.BUNDLES["ios"])
 
     def test_capture_config_fails_when_the_runner_lacks_a_pinned_simulator(self) -> None:
         with self.assertRaisesRegex(references.ReferenceImageError, "pinned ipados simulator"):
