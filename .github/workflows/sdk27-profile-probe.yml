@@ -1,0 +1,80 @@
+name: Focused SDK 27 simulator verification
+on:
+  push:
+    branches: [work/1152-profile-probe]
+permissions:
+  contents: read
+jobs:
+  verify-profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [watchos, ipados]
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Verify hosted runner identity before checkout
+        run: |
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          xcodebuild -version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(python3 scripts/context-panel-shared-view-references.py pinned-xcode)"
+
+      - name: Build and capture one pinned simulator profile
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          export CONTEXT_PANEL_SHARED_VIEW_SOURCE_ROOT="$GITHUB_WORKSPACE"
+          export CONTEXT_PANEL_SHARED_VIEW_UI_TEST_SOURCE="$GITHUB_WORKSPACE/Tests/ContextPanelCompanionSharedViewCaptureUITests"
+          xcodegen generate --spec Config/ContextPanelSharedViewCaptureUITests.yml \
+            --project-root "$GITHUB_WORKSPACE" --project "$GITHUB_WORKSPACE"
+
+          platform="$PROFILE"
+          case "$PROFILE" in
+            ios|ipados) platform=ios; destination='iOS Simulator'; sdk=iphonesimulator ;;
+            visionos) destination='visionOS Simulator'; sdk=xrsimulator ;;
+            watchos) destination='watchOS Simulator'; sdk=watchsimulator; scheme=ContextPanelWatch ;;
+            tvos) destination='tvOS Simulator'; sdk=appletvsimulator; scheme=ContextPanelTV ;;
+          esac
+          if [[ "$platform" == ios || "$platform" == visionos ]]; then
+            scheme=ContextPanelCompanionSharedViewCaptureUITests
+            action=build-for-testing
+          else
+            action=build
+          fi
+          derived="$GITHUB_WORKSPACE/.build/simulator"
+          xcodebuild -project ContextPanel.xcodeproj -scheme "$scheme" -configuration Release \
+            -destination "generic/platform=$destination" -derivedDataPath "$derived" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "$action"
+          products="$derived/Build/Products"
+          inputs=("--$platform-app" "$products/Release-$sdk/Context Panel.app")
+          if [[ "$action" == build-for-testing ]]; then
+            runs=("$products"/ContextPanelCompanionSharedViewCaptureUITests_*.xctestrun)
+            [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]]
+            inputs+=("--$platform-ui-test-run" "${runs[0]}")
+          fi
+          rm -rf -- "$derived/Build/Intermediates.noindex" "$derived/ModuleCache.noindex" "$derived/Index.noindex"
+          df -h .
+          trap 'df -h .; sysctl vm.swapusage' EXIT
+          xcrun simctl list --json > "$RUNNER_TEMP/simctl-catalog.json"
+          tool=scripts/context-panel-shared-view-references.py
+          python3 "$tool" capture-config --profile "$PROFILE" --catalog "$RUNNER_TEMP/simctl-catalog.json" \
+            "${inputs[@]}" --output "$RUNNER_TEMP/capture-config.json"
+          python3 "$tool" render-simulator --profile "$PROFILE" --config "$RUNNER_TEMP/capture-config.json" \
+            --output .build/shared-view-rendered
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: simulator-profile-${{ matrix.profile }}
+          path: .build/shared-view-rendered
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
