@@ -908,8 +908,8 @@ class SharedViewCaptureTests(unittest.TestCase):
         install_calls = [
             (args, timeout) for args, timeout in runner.calls if args[2] == "install"
         ]
-        self.assertEqual([300], [timeout for _, timeout in install_calls])
-        self.assertEqual([300], [
+        self.assertEqual([capture_module.SIMCTL_INSTALL_TIMEOUT], [timeout for _, timeout in install_calls])
+        self.assertEqual([capture_module.SIMCTL_BOOTSTATUS_TIMEOUT], [
             timeout for args, timeout in runner.calls if args[2] == "bootstatus"
         ])
         self.assertEqual([capture_module.SIMCTL_CONTAINER_TIMEOUT] * 3, [
