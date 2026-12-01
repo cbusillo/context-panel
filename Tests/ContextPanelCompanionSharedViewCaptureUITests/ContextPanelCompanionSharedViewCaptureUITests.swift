@@ -33,13 +33,8 @@ final class ContextPanelCompanionSharedViewCaptureUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         verifyRequest(request)
 
-        try captureStableImages(named: "baseline") {
-            try renderedGalleryPNG(route: .captureBaseline)
-        }
-
-        try captureStableImages(named: "routed") {
-            try renderedGalleryPNG(route: request.route)
-        }
+        try captureStableImages(named: "baseline", route: .captureBaseline)
+        try captureStableImages(named: "routed", route: request.route)
     }
 
     private func verifyRequest(_ request: CaptureRequest) {
@@ -52,29 +47,37 @@ final class ContextPanelCompanionSharedViewCaptureUITests: XCTestCase {
         XCTAssertEqual(request.presentationTitle, request.route.presentation.displayName)
     }
 
-    private func renderedGalleryPNG(route: ValidationGalleryRoute) throws -> Data {
+    private func renderedGalleryPNG(route: ValidationGalleryRoute, sample: String) throws -> Data {
         let content = CaptureCellView(route: route, host: CaptureSurface.current.host)
         let renderer = ImageRenderer(content: content)
         renderer.scale = SharedViewFrame.referenceScale
         renderer.isOpaque = false
-        guard let data = renderer.uiImage?.pngData() else {
-            throw CaptureError.imageRenderingFailed
+        guard let image = renderer.uiImage else {
+            throw CaptureError.imageRenderingFailed(sample)
+        }
+        if let data = image.pngData() {
+            return data
+        }
+        print("Retrying PNG encoding for \(sample) using the same rendered image")
+        guard let data = image.pngData() else {
+            throw CaptureError.pngEncodingFailed(sample)
         }
         return data
     }
 
     private func captureStableImages(
         named prefix: String,
-        capture: () throws -> Data
+        route: ValidationGalleryRoute
     ) throws {
         var previousData: Data?
         for sample in 1 ... Self.maximumSampleCount {
-            let data = try capture()
+            let name = "\(prefix)-\(sample)"
+            let data = try renderedGalleryPNG(route: route, sample: name)
             let attachment = XCTAttachment(
                 data: data,
                 uniformTypeIdentifier: "public.png"
             )
-            attachment.name = "\(prefix)-\(sample)"
+            attachment.name = name
             attachment.lifetime = .keepAlways
             add(attachment)
             if data == previousData {
@@ -288,7 +291,8 @@ private struct CaptureRequest {
 }
 
 private enum CaptureError: Error {
-    case imageRenderingFailed
+    case imageRenderingFailed(String)
+    case pngEncodingFailed(String)
     case invalidEnvironment
     case invalidRoute
     case routeMismatch

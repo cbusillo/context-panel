@@ -113,7 +113,7 @@ jobs:
   upload:
     name: Upload Companion App
     needs: [guard, intent]
-    runs-on: macos-26
+    runs-on: xcode-27
     if: >-
       ${{ !cancelled() && needs.guard.result == 'success' &&
           (needs.intent.result == 'success' ||
@@ -134,10 +134,10 @@ jobs:
           fetch-depth: 0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+        run: sudo xcode-select -s "$(python3 scripts/context-panel-shared-view-references.py pinned-xcode)"
 
       - name: Validate Release Xcode
-        run: scripts/validate-release-xcode.sh --required-major 26
+        run: scripts/validate-release-xcode.sh
 
       - name: Install XcodeGen
         run: |

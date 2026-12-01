@@ -123,7 +123,7 @@ jobs:
   distribute:
     name: Distribute TestFlight Beta
     needs: [guard, intent]
-    runs-on: macos-26
+    runs-on: xcode-27
     if: >-
       ${{ !cancelled() && needs.guard.result == 'success' &&
           (needs.intent.result == 'success' ||

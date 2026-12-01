@@ -105,14 +105,12 @@ SIMCTL_CATALOG_TIMEOUT = 120
 MAX_SIMULATOR_DEVICE_COUNT = 256
 SIMCTL_CREATE_TIMEOUT = 30
 SIMCTL_BOOT_TIMEOUT = 60
-SIMCTL_BOOTSTATUS_TIMEOUT = 300
-SIMCTL_INSTALL_TIMEOUT = 120
-SIMCTL_VISIONOS_INSTALL_TIMEOUT = 300
+SIMCTL_BOOTSTATUS_TIMEOUT = 600
+SIMCTL_INSTALL_TIMEOUT = 300
 SIMCTL_CONTAINER_TIMEOUT = 300
 SIMCTL_TERMINATE_TIMEOUT = 30
 SIMCTL_UI_TIMEOUT = 30
 SIMCTL_LAUNCH_TIMEOUT = 60
-SIMCTL_VISIONOS_BOOTSTATUS_TIMEOUT = 300
 SIMCTL_SCREENSHOT_TIMEOUT = 60
 SIMCTL_CLEANUP_TIMEOUT = 30
 XCODEBUILD_VISIONOS_CAPTURE_TIMEOUT = 600
@@ -1568,6 +1566,9 @@ def _take_visionos_ui_test_capture(
         )
         if executed.returncode != 0 or executed.timed_out:
             return None, None, None, _command_error_code(executed, "xcuitest-capture")
+        boot = _run(runner, ["xcrun", "simctl", "bootstatus", simulator_id, "-b"], SIMCTL_BOOTSTATUS_TIMEOUT)
+        if boot.returncode != 0 or boot.timed_out:
+            return None, None, None, _command_error_code(boot, "simctl-bootstatus")
         installed_app_error = _installed_app_error(runner, simulator_id, profile)
         if installed_app_error is not None:
             return None, None, None, installed_app_error
@@ -1976,20 +1977,10 @@ def _capture_profile(
             cleanup_target = simulator_id or next(iter(new_ids))
             cleanup_target_observer(cleanup_target)
 
-    install_timeout = (
-        SIMCTL_VISIONOS_INSTALL_TIMEOUT
-        if profile.name == "visionos"
-        else SIMCTL_INSTALL_TIMEOUT
-    )
-    bootstatus_timeout = (
-        SIMCTL_VISIONOS_BOOTSTATUS_TIMEOUT
-        if profile.name == "visionos"
-        else SIMCTL_BOOTSTATUS_TIMEOUT
-    )
     prerequisites = (
         ("boot", SIMCTL_BOOT_TIMEOUT, "simctl-boot"),
-        ("bootstatus", bootstatus_timeout, "simctl-bootstatus"),
-        ("install", install_timeout, "simctl-install"),
+        ("bootstatus", SIMCTL_BOOTSTATUS_TIMEOUT, "simctl-bootstatus"),
+        ("install", SIMCTL_INSTALL_TIMEOUT, "simctl-install"),
     )
     if lifecycle_error is None and simulator_id is not None:
         for verb, timeout, error_base in prerequisites:
@@ -2350,8 +2341,28 @@ class _TimedRunner:
     Only the command's first words are printed; paths, identifiers and output are not.
     """
 
-    def __init__(self, runner: Runner) -> None:
+    def __init__(self, runner: Runner, diagnostics: Path) -> None:
         self.runner = runner
+        self.diagnostics = diagnostics
+
+    def _record_test_failure(self, args: list[str], result: CommandResult) -> None:
+        """Keep the native test's reason before its temporary result bundle is removed."""
+        bundle = Path(args[args.index("-resultBundlePath") + 1])
+        if bundle.is_dir():
+            summary = self.runner.run(
+                ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(bundle)],
+                timeout=XCRESULT_EXPORT_TIMEOUT,
+            )
+            if summary.returncode == 0 and summary.stdout.strip():
+                self.diagnostics.mkdir(parents=True, exist_ok=True)
+                (self.diagnostics / (bundle.stem.lstrip(".") + ".json")).write_text(summary.stdout)
+                return
+        # Xcode can reject the test configuration before creating any xcresult.
+        messages = [line for line in (result.stderr + "\n" + result.stdout).splitlines()
+                    if "error:" in line.lower() or "failed" in line.lower()]
+        self.diagnostics.mkdir(parents=True, exist_ok=True)
+        reason = "\n".join(messages[-10:])[-4000:] or f"xcodebuild exited {result.returncode} without a test summary"
+        (self.diagnostics / (bundle.stem.lstrip(".") + ".txt")).write_text(reason + "\n")
 
     def run(
         self,
@@ -2370,7 +2381,25 @@ class _TimedRunner:
             file=sys.stderr,
             flush=True,
         )
+        if args[:2] == ["xcodebuild", "test-without-building"] and result.returncode != 0:
+            self._record_test_failure(args, result)
         return result
+
+
+def simulator_capture_problems(images: list[Path]) -> dict[Path, str]:
+    """Identify unavailable and identical cells after combining multiple capture jobs."""
+    problems: dict[Path, str] = {}
+    owners: dict[str, Path] = {}
+    for image in images:
+        if not image.is_file():
+            problems[image] = "missing-capture"
+            continue
+        digest = _png_snapshot(image).pixel_digest
+        if digest in owners:
+            problems[image] = problems[owners[digest]] = "duplicate-capture"
+        else:
+            owners[digest] = image
+    return problems
 
 
 def capture_reference_cells(
@@ -2382,9 +2411,10 @@ def capture_reference_cells(
     now: Callable[[], datetime] = utc_now,
     matrix_path: Path = DEFAULT_MATRIX_PATH,
     surface_policy_path: Path = DEFAULT_SURFACE_POLICY_PATH,
+    only_profile: str | None = None,
     simulator_pins_path: Path = DEFAULT_SIMULATOR_PINS_PATH,
 ) -> dict[str, dict[str, object]]:
-    """Capture every simulator cell of the matrix the way the release capture does.
+    """Capture the matrix or the requested simulator profile using the release capture path.
 
     Each captured cell is written to ``<output_root>/<surface>/<cell>.png`` for
     comparison with its committed reference. A profile whose runtime or device is
@@ -2400,7 +2430,7 @@ def capture_reference_cells(
     groups: dict[str, list[CaptureRequirement]] = {name: [] for name in SUPPORTED_PROFILES}
     for surface in matrix.surfaces:
         profile_name = _profile_for_surface(surface.id)
-        if profile_name is None:
+        if profile_name is None or (only_profile is not None and profile_name != only_profile):
             continue  # macOS cells are drawn on the host.
         for cell in surface.cells:
             groups[profile_name].append(
@@ -2415,7 +2445,7 @@ def capture_reference_cells(
                     accessibility=cell.accessibility,
                 )
             )
-    active_runner = runner or _TimedRunner(SubprocessRunner())
+    active_runner = runner or _TimedRunner(SubprocessRunner(), output_root / "diagnostics")
     capture_run_id = uuid.uuid4().hex[:12]
     results: dict[str, dict[str, object]] = {}
     seen_digests: dict[str, str | None] = {}
@@ -2459,15 +2489,17 @@ def capture_reference_cells(
                 masked_regions=pin.masked_regions,
             )
             results.update(outcome.results)
-            # A profile that captured some cells works, so a cell that failed is
-            # most likely a simulator flake: give it one more try in a fresh
-            # simulator instead of failing the whole job.
             failed = tuple(
                 requirement
                 for requirement in requirements
                 if results[requirement.requirement_id]["status"] != "captured"
             )
-            if failed and len(failed) < len(requirements):
+            # A slow install can fail every cell before capture even starts.
+            # Retry that setup once only after clean shutdown and verified deletion.
+            install_timed_out = outcome.cleanup_status == "deleted" and all(
+                item["errorCode"] == "simctl-install-timeout" for item in outcome.results.values()
+            )
+            if failed and (len(failed) < len(requirements) or install_timed_out):
                 # A digest this attempt left without an owner belongs to a failed
                 # cell; keeping it would mark that cell's retry a duplicate.
                 for digest in set(seen_digests) - digests_before:
@@ -2485,7 +2517,7 @@ def capture_reference_cells(
                     results,
                     published,
                     masked_regions=pin.masked_regions,
-                    )
+                )
                 results.update(retried.results)
         for requirement_id, artifact_path in published.items():
             result = results[requirement_id]
