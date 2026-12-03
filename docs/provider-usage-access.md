@@ -885,11 +885,13 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
 
 - Spend whatever expires first: each account's general weekly quota before its
   own reset, banked resets before their expiry, and usage credits before theirs.
-  Equal deadlines prefer the larger spendable allowance, then the saved account order.
+  Deadlines within an hour of the earliest in their group count as equal; equal
+  deadlines prefer the larger spendable allowance, then the saved account order.
   An unstarted OpenAI clock and an assumed refill have a full window from now.
   There is no starter rule, weighted split, use-last tier or heavy-week mode.
 - Keep the marked account's cushion: measured personal use until its reset,
-  with a three-point floor. Spend above that cushion in the same deadline order.
+  with a three-point floor. Until other accounts measure what a launch costs,
+  all of its use counts as personal. Spend above that cushion in the same deadline order.
   Release it only when no other enabled, connected account may still have quota,
   including one waiting on its short-window gate. The name remains "Use last".
   Unreadable other-account quota holds the cushion and asks for refresh/sign-in.
