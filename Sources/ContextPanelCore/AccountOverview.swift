@@ -86,6 +86,8 @@ public struct AccountOverview: Equatable, Sendable {
         public var isCodexSignInExpired: Bool = false
         /// OpenAI says the plan quota is used up but usage credits keep the account working.
         public var spendsUsageCredits: Bool = false
+        /// The provider lists a cyber access program for this login; nil when unknown.
+        public var cyberAccess: Bool? = nil
         public var id: String { metadata.id }
         var capacityWindows: [Window] { windows.filter(\.isAccountCapacityLimit) }
         var hasKnownCapacity: Bool {
@@ -235,7 +237,7 @@ public struct AccountOverview: Equatable, Sendable {
             return Account(metadata: account.metadata, state: known ? .available : .unknown,
                 windows: windows, bankedResets: account.bankedResets,
                 bankedState: account.bankedState, observedAt: account.observedAt,
-                providerPlan: account.providerPlan, resetAssessment: account.resetAssessment)
+                providerPlan: account.providerPlan, resetAssessment: account.resetAssessment, cyberAccess: account.cyberAccess)
         }
         return AccountOverview(accounts: replay, deadlines: deadlines, rankedAt: observed, launchEvidence: launchEvidence,
                                rankings: Self.makeRankings(accounts: replay, evidence: launchEvidence, now: observed))
@@ -326,6 +328,7 @@ public struct AccountOverview: Equatable, Sendable {
                                   bankedState: bankedState, observedAt: observed, providerPlan: plan)
             account.isCodexSignInExpired = entry.provider == .openAI && report?.accessState.kind == .signInExpired
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
+            account.cyberAccess = report?.cyberAccess
             return account
         }
         allRankings = Self.makeRankings(accounts: allAccounts, evidence: launchEvidence, now: now)

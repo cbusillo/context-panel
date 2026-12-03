@@ -690,6 +690,7 @@ private extension StoredProviderReport {
             accountName: accountName,
             generatedAt: generatedAt,
             resetCredits: resetCredits,
+            cyberAccess: cyberAccess,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage

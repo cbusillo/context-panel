@@ -35,6 +35,7 @@ private struct Fixture {
     /// OpenAI says usage credits keep the account working past its used-up plan quota.
     var onCredits = false
     var codexPlan: String? = "pro"
+    var cyberAccess: Bool? = nil
 
     var family: String { provider == .openAI ? "Codex" : provider == .anthropic ? "Claude" : "Gemini" }
     var id: String { AccountDisplayMetadata.safeID(provider, name) }
@@ -65,7 +66,7 @@ private struct Fixture {
             availableCount: bankedExpiryHours.count, observedAt: observed, coverage: bankedCountOnly ? .countOnly : .complete,
             knownExpiries: bankedExpiryHours.map { now.addingTimeInterval($0 * hour) }, unrecognizedKindCount: unrecognizedResets, generalWeeklyOnly: unrecognizedResets == 0)
         return StoredProviderReport(provider: provider, accountID: name, configuredAccountID: name, accountName: name,
-                                    generatedAt: observed, resetCredits: banked, status: signInExpired ? .failure : .healthy,
+                                    generatedAt: observed, resetCredits: banked, cyberAccess: cyberAccess, status: signInExpired ? .failure : .healthy,
                                     accessState: signInExpired ? ProviderAccessState(kind: .signInExpired)
                                         : onCredits ? ProviderAccessState(kind: .paidFallbackActive) : .unknown, errorMessage: nil)
     }
@@ -791,6 +792,16 @@ private extension UseNextRanking {
     #expect(ranking([agentOnly, ending]).entry(ending)?.reserve == UseNextRanking.useLastFloor)
 }
 
+@Test func cyberUseNextRanksOnlyAccountsWithCyberAccess() {
+    let sooner = Fixture(name: "sooner", weeklyUsed: 10, resetHours: 20, cyberAccess: false)
+    let later = Fixture(name: "later", weeklyUsed: 10, resetHours: 60, cyberAccess: true)
+    let unknown = Fixture(name: "unknown", weeklyUsed: 10, resetHours: 40)
+    let view = overview([sooner, later, unknown])
+    #expect(view.useNextRanking(provider: .openAI).useNextAccountID == sooner.id)
+    #expect(view.cyberUseNextRanking(provider: .openAI)?.useNextAccountID == later.id)
+    #expect(overview([sooner, unknown]).cyberUseNextRanking(provider: .openAI) == nil)
+}
+
 // Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
 @Test func useLastCushionHoldsItsUseWhileLaunchCostIsUnmeasured() throws {
     let personal = Fixture(name: "personal", weeklyUsed: 9, resetHours: 150, burn: 0.7, useLast: true)
@@ -1112,8 +1123,8 @@ func companionRankingMatchesMacExportWithLaunchHistory(verified: Bool, legacyRec
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let personal = Fixture(name: "personal", provider: .anthropic, weeklyUsed: 36, resetHours: 100,
-                           useLast: true, fiveHourUsed: 9)
-    let agents = Fixture(name: "agents", provider: .anthropic, weeklyUsed: 100, resetHours: 100)
+                           useLast: true, fiveHourUsed: 9, cyberAccess: true)
+    let agents = Fixture(name: "agents", provider: .anthropic, weeklyUsed: 100, resetHours: 100, cyberAccess: false)
     let fixtures = [personal, agents]
     let identityKey = ProviderAccountIdentityKey.generate()
     let materials = try fixtures.map {
@@ -1141,7 +1152,7 @@ func companionRankingMatchesMacExportWithLaunchHistory(verified: Bool, legacyRec
             }), reports: fixtures.indices.map { index in
                 let fixture = fixtures[index]
                 return StoredProviderReport(provider: .anthropic, accountID: rawIDs[index], configuredAccountID: fixture.name,
-                    accountName: fixture.name, generatedAt: date, status: .healthy, errorMessage: nil,
+                    accountName: fixture.name, generatedAt: date, cyberAccess: fixture.cyberAccess, status: .healthy, errorMessage: nil,
                     sharedAccountIdentity: verified ? identities[index] : nil)
             })
     }
@@ -1182,6 +1193,9 @@ func companionRankingMatchesMacExportWithLaunchHistory(verified: Bool, legacyRec
         .accountOverview(now: rankNow).useNext(provider: .anthropic)?.metadata.label == personal.name)
     if verified { #expect(phone.useNextRanking(provider: .anthropic) == published) }
     let selectedID = try #require(exported.answers.useNext.first { $0.provider == .anthropic }?.accountID)
+    let cyberID = try #require(exported.answers.useNextCyber.first { $0.provider == .anthropic }?.accountID)
+    #expect(exported.accounts.first { $0.id == cyberID }?.label == personal.name)
+    #expect(phone.accounts.map(\.cyberAccess).sorted { ($0 ?? false) && !($1 ?? false) } == [true, false])
     #expect(phone.useNext(provider: .anthropic)?.metadata.label == exported.accounts.first { $0.id == selectedID }?.label)
     #expect(phone.useNext(provider: .anthropic)?.metadata.label == personal.name)
     #expect(phone.filtered(to: .anthropic).useNext(provider: .anthropic)?.metadata.label == personal.name)

@@ -94,6 +94,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
     public let generatedAt: Date
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
+    public let cyberAccess: Bool?
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let errorMessage: String?
@@ -109,6 +110,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         case generatedAt
         case resetCredits
         case usageCredits
+        case cyberAccess
         case status
         case accessState
         case errorMessage
@@ -125,6 +127,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         generatedAt: Date,
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
+        cyberAccess: Bool? = nil,
         status: UsageStatus,
         accessState: ProviderAccessState = .unknown,
         errorMessage: String?,
@@ -139,6 +142,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         self.generatedAt = generatedAt
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
+        self.cyberAccess = cyberAccess
         self.status = status
         self.accessState = accessState.retainingCurrentProviderObservation(for: status)
         self.errorMessage = errorMessage.map(ConnectorRedactor.safeErrorDescription)
@@ -156,6 +160,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         generatedAt = try container.decode(Date.self, forKey: .generatedAt)
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
         usageCredits = try container.decodeIfPresent(ProviderUsageCreditSummary.self, forKey: .usageCredits)
+        cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
         status = try container.decode(UsageStatus.self, forKey: .status)
         accessState = try container.decodeIfPresent(ProviderAccessState.self, forKey: .accessState)?
             .retainingCurrentProviderObservation(for: status) ?? .unknown
@@ -177,6 +182,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: report.generatedAt,
             resetCredits: report.resetCredits,
             usageCredits: report.usageCredits,
+            cyberAccess: report.cyberAccess,
             status: report.status,
             accessState: report.accessState,
             errorMessage: report.errorMessage,
@@ -195,6 +201,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            cyberAccess: cyberAccess,
             status: replacementStatus,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -213,6 +220,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            cyberAccess: cyberAccess,
             status: status,
             accessState: replacementAccessState,
             errorMessage: errorMessage,
@@ -231,6 +239,26 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: replacementUsageCredits,
+            cyberAccess: cyberAccess,
+            status: status,
+            accessState: accessState,
+            errorMessage: errorMessage,
+            legacyAccountID: legacyAccountID,
+            sharedAccountIdentity: sharedAccountIdentity,
+            accountIdentityStatus: accountIdentityStatus
+        )
+    }
+
+    func withCyberAccess(_ replacementCyberAccess: Bool?) -> StoredProviderReport {
+        StoredProviderReport(
+            provider: provider,
+            accountID: accountID,
+            configuredAccountID: configuredAccountID,
+            accountName: accountName,
+            generatedAt: generatedAt,
+            resetCredits: resetCredits,
+            usageCredits: usageCredits,
+            cyberAccess: replacementCyberAccess,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -249,6 +277,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: replacementResetCredits,
             usageCredits: usageCredits,
+            cyberAccess: cyberAccess,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -979,6 +1008,7 @@ public struct JSONSnapshotStore: Sendable {
                 storedReport = StoredProviderReport(provider: storedReport.provider, accountID: storedReport.accountID,
                     configuredAccountID: storedReport.configuredAccountID, accountName: storedReport.accountName,
                     generatedAt: storedReport.generatedAt, resetCredits: storedReport.resetCredits, usageCredits: storedReport.usageCredits,
+                    cyberAccess: storedReport.cyberAccess,
                     status: storedReport.status, accessState: storedReport.accessState, errorMessage: storedReport.errorMessage,
                     legacyAccountID: storedReport.legacyAccountID ?? prior.legacyAccountID, sharedAccountIdentity: prior.sharedAccountIdentity)
             }
@@ -986,6 +1016,9 @@ public struct JSONSnapshotStore: Sendable {
             if report.resetCredits == nil, let previousResetCredits = previous.compactMap(\.resetCredits)
                 .reduce(nil as ProviderResetCreditSummary?, ProviderResetCreditSummary.preferred) {
                 storedReport = storedReport.withResetCredits(previousResetCredits.presented(at: savedAt))
+            }
+            if report.cyberAccess == nil, let previousCyberAccess = previous.lazy.compactMap(\.cyberAccess).first {
+                storedReport = storedReport.withCyberAccess(previousCyberAccess)
             }
             // A failed read keeps its last limits, so it keeps the usage credits read with them.
             if report.status == .failure, report.limits.isEmpty, report.usageCredits == nil,

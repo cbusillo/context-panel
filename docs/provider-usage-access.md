@@ -836,7 +836,13 @@ absent when the provider has no current weekly reading to forecast from.
 without reliable current capacity. `answers.useNext` contains at most one
 recommendation per provider, with the selected opaque `accountID` from that
 provider's [ranking](#use-next-ranking-and-launch-receipts) and a one-line
-`reason` for display. Older snapshots can omit `reason`. `deadlines` is a
+`reason` for display. Older snapshots can omit `reason`. `answers.useNextCyber`
+is the same choice limited to accounts whose `cyberAccess` is true, for each
+provider where any account has it. `cyberAccess` is true when the provider lists
+a cyber program for that login: an OpenAI Codex model offering a program beyond
+`standard`, such as Daybreak, or an Anthropic `claude-mythos` model. It is false
+when the list has none, and null until a read succeeds; a failed read keeps the
+last answer. `deadlines` is a
 sorted list of known future expiry dates, safe local IDs, typed account labels,
 observation times and states. Unknown expiry dates are never invented. App,
 widgets and companions consume the same account math; widgets alone filter Show

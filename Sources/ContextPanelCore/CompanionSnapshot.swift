@@ -1482,6 +1482,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let resetCredits: ProviderResetCreditSummary?
+    public let cyberAccess: Bool?
     public let sharedAccountIdentity: SharedProviderAccountIdentity?
     public let accountIdentityStatus: ProviderAccountIdentityStatus
 
@@ -1493,6 +1494,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         case status
         case accessState
         case resetCredits
+        case cyberAccess
         case sharedAccountIdentity
         case accountIdentityStatus
     }
@@ -1509,6 +1511,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         status = report.status
         accessState = report.accessState.retainingCurrentProviderObservation(for: report.status)
         resetCredits = report.resetCredits
+        cyberAccess = report.cyberAccess
         sharedAccountIdentity = report.sharedAccountIdentity?.bound(toLocalAccountID: nil)
         accountIdentityStatus = report.accountIdentityStatus
     }
@@ -1523,6 +1526,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         accessState = try container.decodeIfPresent(ProviderAccessState.self, forKey: .accessState)?
             .retainingCurrentProviderObservation(for: status) ?? .unknown
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
+        cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
         let decodedIdentity = try? container.decode(SharedProviderAccountIdentity.self, forKey: .sharedAccountIdentity)
         sharedAccountIdentity = decodedIdentity?.matches(provider: provider, accountID: companionAccountID) == true ? decodedIdentity : nil
         accountIdentityStatus = SharedProviderAccountIdentity.status(
@@ -1537,6 +1541,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
             accountName: accountName,
             generatedAt: generatedAt,
             resetCredits: resetCredits,
+            cyberAccess: cyberAccess,
             status: status,
             accessState: accessState,
             errorMessage: nil,
