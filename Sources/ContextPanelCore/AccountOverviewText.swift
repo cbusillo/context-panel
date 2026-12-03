@@ -22,20 +22,22 @@ public extension AccountOverview {
 }
 
 public extension AccountTerms {
-    static func coverageOutlook(_ forecast: ProviderPaceForecast?, now: Date) -> (line: String, banked: String?, tone: AccountColorToken) {
-        guard let forecast, let coverage = forecast.coverage else { return ("Coverage unknown", nil, .secondary) }
+    static func coverageOutlook(_ forecast: ProviderPaceForecast?, now: Date) -> (line: String, compact: String, banked: String?, tone: AccountColorToken) {
+        guard let forecast, let coverage = forecast.coverage else { return ("Coverage unknown", "Coverage unknown", nil, .secondary) }
         let natural = coverage.natural
         let points = Int(forecast.refillsUnused.rounded())
         let spare = points == 0 ? "No quota refills unused" : "~\(points) quota point\(points == 1 ? "" : "s") refill unused"
         let line = runway(natural, now: now) + " · " + spare
+        let compact = runway(natural, now: now, compact: true) + " · " + (points == 0 ? "0" : "~\(points)") + " pts unused"
         let banked = coverage.withBankedResets.map { "If you apply banked resets, " + runway($0, now: now).lowercased() }
-        return (line, banked, natural.runsOutBeforeRefill ? .critical : .available)
+        return (line, compact, banked, natural.runsOutBeforeRefill ? .critical : .available)
     }
 
-    private static func runway(_ runway: ProviderCoverage.Runway, now: Date) -> String {
+    private static func runway(_ runway: ProviderCoverage.Runway, now: Date, compact: Bool = false) -> String {
         if runway.until <= now { return "Out of quota now" }
         let duration = AccountPaceText.span(runway.until.timeIntervalSince(now))
-        return "Covered for " + (runway.reachesLookahead ? "at least " : "~") + duration
+        let prefix = compact ? "Covered " : "Covered for "
+        return prefix + (runway.reachesLookahead ? (compact ? "≥" : "at least ") : "~") + duration
     }
 }
 

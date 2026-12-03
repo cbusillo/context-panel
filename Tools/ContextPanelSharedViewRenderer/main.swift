@@ -176,7 +176,7 @@ private func render(route: ValidationGalleryRoute, scenario: Bool, deadlines: Bo
             view = AnyView(VStack(alignment: .leading, spacing: 8) {
                 Text(AccountTerms.accounts).font(.system(size: 15, weight: .semibold))
                 if !appStoreScenario {
-                    WatchAccountHeadline(overview: overview, now: now)
+                    WatchAccountHeadline(overview: overview)
                     if let deadline = overview.nextDeadline { WatchBankedLine(deadline: deadline, now: now) }
                 }
                 ForEach(visibleAccounts) { account in

@@ -173,7 +173,8 @@ struct AccountGlanceWidget: View {
             if roomy {
                 horizonView(account, horizon, in: overview).frame(height: 9).padding(.top, 2)
                 if isNext || !overview.widgetShowsOnlySavedUsage {
-                    Text(isNext ? AccountTerms.outcomeShort(account, horizon, now: now) : AccountTerms.accountTiming(account, now: now))
+                    Text(isNext || horizon.runsOutBeforeReset ? AccountTerms.outcomeShort(account, horizon, now: now)
+                         : AccountTerms.accountTiming(account, now: now))
                         .font(.system(size: AccountTextSize.glanceMinimum))
                         .foregroundStyle(outcomeColor(account, horizon)).lineLimit(1)
                 }
@@ -294,10 +295,10 @@ struct AccountGlanceWidget: View {
                 Text(total.provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(palette.provider(total.provider))
                 Spacer(minLength: 2)
-                Text(summary.line).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.color(summary.tone)).lineLimit(1)
+                Text(summary.compact).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.color(summary.tone)).lineLimit(1)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(total.provider.accountDisplayName + ", " + summary.line)
+            .accessibilityLabel([total.provider.accountDisplayName, summary.line, summary.banked].compactMap { $0 }.joined(separator: ", "))
             ForEach(members) { account in
                 CPWNavigationLink(destination: links.account(account.metadata.provider, id: account.id)) {
                     largeRow(account, overview: overview)
