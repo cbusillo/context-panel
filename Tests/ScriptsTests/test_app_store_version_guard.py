@@ -105,6 +105,24 @@ class VersionGuardTests(unittest.TestCase):
         self.assertIsNotNone(latest)
         self.assertEqual(latest.version, "1.0.32")
 
+    def test_rejects_same_version_apple_already_approved(self):
+        client = FakeASCClient()
+        client.app_store_versions["MAC_OS"] = [("1.0.87", "READY_FOR_SALE")]
+        client.pre_release_versions["MAC_OS"] = ["1.0.87"]
+
+        with self.assertRaises(app_store_version_guard.AppStoreConnectError) as context:
+            app_store_version_guard.assert_not_version_regression(client, "app-1", "MAC_OS", "1.0.87")
+
+        self.assertIn("READY_FOR_SALE", str(context.exception))
+
+    def test_allows_same_version_still_awaiting_review(self):
+        client = FakeASCClient()
+        client.app_store_versions["MAC_OS"] = [("1.0.87", "WAITING_FOR_REVIEW")]
+
+        latest = app_store_version_guard.assert_not_version_regression(client, "app-1", "MAC_OS", "1.0.87")
+
+        self.assertIsNotNone(latest)
+
     def test_allows_version_newer_than_latest_known(self):
         client = FakeASCClient()
         client.pre_release_versions["IOS"] = ["1.0.32"]

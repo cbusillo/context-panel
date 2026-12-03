@@ -316,6 +316,31 @@ def latest_known_version(known_versions: list[KnownVersion]) -> KnownVersion | N
     return latest
 
 
+# https://developer.apple.com/documentation/appstoreconnectapi/appstoreversionstate
+APPROVED_STATES = frozenset({
+    "ACCEPTED",
+    "PENDING_APPLE_RELEASE",
+    "PENDING_DEVELOPER_RELEASE",
+    "PROCESSING_FOR_APP_STORE",
+    "PROCESSING_FOR_DISTRIBUTION",
+    "READY_FOR_DISTRIBUTION",
+    "READY_FOR_SALE",
+    "REMOVED_FROM_SALE",
+    "DEVELOPER_REMOVED_FROM_SALE",
+    "REPLACED_WITH_NEW_VERSION",
+})
+
+
+def refuse_approved_version(known_versions: list[KnownVersion], platform: str, requested_version: str) -> None:
+    for known in known_versions:
+        if known.state in APPROVED_STATES and compare_versions(known.version, requested_version) == 0:
+            raise AppStoreConnectError(
+                f"refusing to upload {platform} marketing version {requested_version}: "
+                f"Apple already approved it ({known.state}), so it accepts no new builds. "
+                "Use the next marketing version."
+            )
+
+
 def assert_not_version_regression(
     client: ASCClient,
     app_id: str,
@@ -336,6 +361,8 @@ def assert_not_version_regression(
             f"App Store Connect already has {latest.version} from {latest.source}{state}. "
             f"Use {latest.version} with a higher build number or the next marketing version."
         )
+    if comparison == 0:
+        refuse_approved_version(known_versions, platform, requested_version)
     relation = "matches" if comparison == 0 else "is newer than"
     print(
         f"OK: requested {platform} marketing version {requested_version} {relation} "
