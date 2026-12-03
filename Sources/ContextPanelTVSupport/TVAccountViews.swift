@@ -4,32 +4,28 @@ import SwiftUI
 // REQUEST: AccountTerms — "Saved for last", the quiet label for an account kept for last.
 
 // Apple TV account board in the Horizon design, read from across the room: one sentence, a use-next
-// card per provider, the single "runs out before reset" callout, then each provider's accounts as
+// card per provider, then each provider's accounts as
 // horizon shapes. Words, numbers and colours come from `AccountPresentation` and `AccountPace` in
 // ContextPanelCore. Rows and cards have fixed heights so the large percentages share one baseline
 // across columns. Lives in TVSupport so the TV app and the macOS renderer compile the same views;
 // the app adds focus and navigation.
 
-/// The sentence every surface leads with, at TV size: a bold lead and a quieter rest.
+/// The provider coverage headline at TV size.
 public struct TVAccountHeadline: View {
     let overview: AccountOverview
-    let now: Date
 
-    public init(overview: AccountOverview, now: Date) {
+    public init(overview: AccountOverview) {
         self.overview = overview
-        self.now = now
     }
 
     public var body: some View {
-        let text = AccountTerms.headline(overview.headline(now: now))
-        (Text(text.lead).foregroundColor(TVTokens.color(.primary))
-            + Text(text.rest.isEmpty ? "" : " " + text.rest).foregroundColor(TVTokens.color(.secondary)))
+        Text(overview.providerHeadline())
+            .foregroundStyle(TVTokens.color(overview.providersRunningShort.isEmpty ? .primary : .critical))
             .font(.system(size: 48, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            .accessibilityLabel([text.lead, text.rest].filter { !$0.isEmpty }.joined(separator: " "))
     }
 }
 
-/// The answers above the accounts: the headline, a use-next card per provider, and the callout.
+/// The headline and use-next cards above the accounts.
 public struct TVAccountAnswers: View {
     let overview: AccountOverview
     let now: Date
@@ -46,7 +42,7 @@ public struct TVAccountAnswers: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if showsHeadline { TVAccountHeadline(overview: overview, now: now) }
+            if showsHeadline { TVAccountHeadline(overview: overview) }
             if tvProviders(overview).contains(where: { overview.useNext(provider: $0) != nil }) {
                 HStack(alignment: .top, spacing: 24) {
                     ForEach(tvProviders(overview), id: \.self) { provider in
@@ -63,7 +59,6 @@ public struct TVAccountAnswers: View {
                 Text(AccountTerms.noEligibleAccount).font(.system(size: 22))
                     .foregroundStyle(TVTokens.color(.secondary))
             }
-            TVRunsOutCallout(overview: overview, now: now)
         }
     }
 }
@@ -134,55 +129,6 @@ struct TVUseNextCard: View {
             ?? AccountTerms.noEligibleAccount
         let heading = provider.accountDisplayName + ", " + AccountTerms.useNext
         return heading + ": " + accountSummary
-    }
-}
-
-/// The single callout for accounts that run out before their reset, soonest first, with the banked
-/// reset that lapses before each runs out. Nothing is drawn when every account lasts.
-struct TVRunsOutCallout: View {
-    let overview: AccountOverview
-    let now: Date
-
-    var body: some View {
-        let short = overview.runningShort(now: now)
-        if !short.isEmpty {
-            HStack(alignment: .top, spacing: 32) {
-                VStack(alignment: .leading, spacing: 10) {
-                    TVHatch().stroke(TVTokens.color(.critical), lineWidth: 2)
-                        .frame(width: 56, height: 22)
-                        .overlay(alignment: .bottom) { Rectangle().fill(TVTokens.color(.critical)).frame(height: 3) }
-                        .clipped()
-                    Text(AccountTerms.runsOutBeforeReset).font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(TVTokens.color(.critical)).lineLimit(2)
-                }
-                .frame(width: 250, alignment: .leading)
-                ForEach(short.prefix(3), id: \.account.id) { item in
-                    let outcome = AccountTerms.outcome(item.account, item.horizon, now: now)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(item.account.metadata.provider.accountDisplayName).font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(TVTokens.color(item.account.metadata.provider.colorToken))
-                            Text(item.account.metadata.label).font(.system(size: 24, weight: .semibold)).lineLimit(1)
-                        }
-                        Text(outcome.title).font(.system(size: 24, weight: .semibold)).foregroundStyle(TVTokens.color(.critical))
-                        Text(outcome.detail).font(.system(size: 20)).foregroundStyle(TVTokens.color(.secondary)).lineLimit(1)
-                        if let banked = overview.bankedBeforeRunOut(item.account, now: now) {
-                            HStack(spacing: 8) {
-                                TVDiamond().fill(TVTokens.color(.banked)).frame(width: 13, height: 13)
-                                Text(AccountTerms.bankedBeforeRunOut(banked, now: now)).lineLimit(1)
-                            }
-                            .font(.system(size: 20)).foregroundStyle(TVTokens.color(.secondary))
-                        }
-                    }
-                    .monospacedDigit()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(TVTokens.color(.critical).opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
-        }
     }
 }
 
@@ -305,18 +251,17 @@ public struct TVAccountGroups: View {
     }
 
     public var body: some View {
-        let totals = overview.providerTotals(now: now)
         HStack(alignment: .top, spacing: 24) {
             ForEach(tvProviders(overview), id: \.self) { provider in
                 let next = excludesUseNext ? overview.useNext(provider: provider)?.id : nil
                 let accounts = overview.accounts.filter { $0.metadata.provider == provider && $0.id != next }
                 VStack(alignment: .leading, spacing: 12) {
-                    if let total = totals.first(where: { $0.provider == provider }) {
-                        let summary = AccountTerms.providerSummary(total, now: now)
-                        (Text(summary.facts + " · ").foregroundColor(TVTokens.color(.secondary))
-                            + Text(summary.outlook).foregroundColor(TVTokens.color(AccountAlarm.providerOutlookToken)))
-                            .font(.system(size: 20)).lineLimit(2).frame(height: 52, alignment: .topLeading)
+                    let summary = AccountTerms.coverageOutlook(overview.paceForecast(provider: provider), now: now)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(summary.line).foregroundStyle(TVTokens.color(summary.tone))
+                        if let banked = summary.banked { Text(banked).foregroundStyle(TVTokens.color(.secondary)) }
                     }
+                    .font(.system(size: 20)).lineLimit(2)
                     ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                         if index > 0 { Rectangle().fill(TVTokens.color(.line)).frame(height: 1) }
                         TVAccountAction(action: openAccount.map { open in { open(account.id) } }) {
@@ -387,7 +332,7 @@ public struct TVAccountBoard: View {
                          + AccountPaceText.when(updated, now: now))
                         .font(.system(size: 22)).foregroundStyle(TVTokens.color(.secondary))
                 }
-                TVAccountHeadline(overview: overview, now: now)
+                TVAccountHeadline(overview: overview)
             }
             TVAccountAnswers(overview: overview, now: now, showsHeadline: false)
             TVAccountGroups(overview: overview, now: now, excludesUseNext: true)

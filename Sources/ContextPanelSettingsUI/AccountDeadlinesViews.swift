@@ -90,7 +90,6 @@ public struct AccountDeadlinesPanel: View {
     }
 
     private var header: some View {
-        let words = AccountTerms.headline(overview.headline(now: now))
         let dated = overview.deadlines.count
         let thisWeek = overview.deadlines.filter { $0.expiresAt.timeIntervalSince(now) <= Self.week }.count
         let month = overview.deadlines.filter { $0.expiresAt.timeIntervalSince(now) <= Self.month }.count
@@ -100,8 +99,8 @@ public struct AccountDeadlinesPanel: View {
         return VStack(alignment: .leading, spacing: 5) {
             Text(AccountTerms.deadlines + " · " + AccountTerms.deadlinesKickerRest)
                 .font(.system(size: AccountTextSize.appMinimum)).foregroundStyle(palette.secondary)
-            (Text(words.lead).foregroundStyle(palette.primary)
-                + Text(words.rest.isEmpty ? "" : " " + words.rest).foregroundStyle(palette.tertiary).fontWeight(.semibold))
+            Text(overview.providerHeadline())
+                .foregroundStyle(overview.providersRunningShort.isEmpty ? palette.primary : palette.bad)
                 .font(.system(size: 23, weight: .bold)).fixedSize(horizontal: false, vertical: true)
             Text(summary).font(.system(size: 13)).foregroundStyle(palette.secondary).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 2)

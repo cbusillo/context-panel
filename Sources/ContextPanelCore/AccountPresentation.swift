@@ -201,21 +201,6 @@ public enum AccountTerms {
         return ("\(headline.lastingCount) of \(total) accounts last to their reset.", restParts(headline, includingLasting: false))
     }
 
-    /// The same sentence for a widget's few words: "2 run out before reset." / "4 are fine."
-    public static func compactHeadline(_ headline: AccountHeadline) -> (lead: String, rest: String) {
-        guard headline.total > 0 else { return (addFirstAccount, "") }
-        let others = headline.lastingCount + headline.measuringCount + headline.notCurrentCount
-        if headline.shortCount > 0 {
-            let lead = "\(headline.shortCount) run\(headline.shortCount == 1 ? "s" : "") out before reset."
-            guard others > 0 else { return (lead, "") }
-            return (lead, headline.measuringCount == 0 && headline.notCurrentCount == 0 ? "\(others) \(others == 1 ? "is" : "are") fine." : restParts(headline))
-        }
-        if headline.measuringCount == 0 && headline.notCurrentCount == 0 {
-            return (headline.total == 1 ? "Lasts to reset." : "All \(headline.total) last to reset.", "")
-        }
-        return ("\(headline.lastingCount) of \(headline.total) last to reset.", restParts(headline, includingLasting: false))
-    }
-
     private static func restParts(_ headline: AccountHeadline, includingLasting: Bool = true) -> String {
         var parts: [String] = []
         if includingLasting, headline.lastingCount > 0 { parts.append("\(headline.lastingCount) last\(headline.lastingCount == 1 ? "s" : "") to reset") }
@@ -388,14 +373,6 @@ public enum AccountTerms {
         return (facts.joined(separator: " · "), outlook, total.runningOutCount > 0)
     }
 
-    /// Under a widget's use-next card that lasts, when other accounts of its provider run out: "1 other runs out".
-    /// Nil when none do. The card names the provider, so this reads as the provider's news, not the shown account's.
-    public static func othersRunOut(_ total: AccountProviderTotal, shownRunsOut: Bool) -> String? {
-        let others = total.runningOutCount - (shownRunsOut ? 1 : 0)
-        guard others > 0 else { return nil }
-        return others == 1 ? "1 other runs out" : "\(others) others run out"
-    }
-
     /// For the callout: "Banked reset lapses Fri 2:27 PM, before it runs out".
     public static func bankedBeforeRunOut(_ deadline: AccountOverview.Deadline, now: Date) -> String {
         "Banked reset lapses " + AccountPaceText.when(deadline.expiresAt, now: now) + ", before it runs out"
@@ -522,19 +499,15 @@ public enum AccountTone: String, Codable, Sendable {
     public var textToken: AccountColorToken { self == .fine ? .primary : fillToken }
 }
 
-/// Horizon's one alarm. Red words say "runs out before reset" in one place on each surface: the callout on the
-/// overview, iPhone and TV; the outcome on an account's own page; the headline's lead on widgets and the Watch,
-/// which have no room for a callout. Rows, cards and provider summaries stay calm, and a horizon bar shows its
-/// empty stretch only as the hatched gap.
+/// Account dates show account run-outs. Headlines and provider groups warn about provider run-outs.
 public enum AccountAlarm {
-    /// The colour of the surface's single alarm.
+    /// The colour of a run-out warning.
     public static let token: AccountColorToken = .critical
-    /// An account's outcome words beside its horizon in a list, card or widget row: never red.
+    /// An account's run-out date stays visible beside its horizon.
     public static func outcomeToken(_ account: AccountOverview.Account, _ horizon: AccountHorizon) -> AccountColorToken {
-        horizon.isCurrent ? .primary : AccountTone.forAccount(account).textToken
+        if horizon.runsOutBeforeReset { return token }
+        return horizon.isCurrent ? .primary : AccountTone.forAccount(account).textToken
     }
-    /// A provider group's outlook ("1 of 3 runs out before reset"): calm, the callout names the accounts.
-    public static let providerOutlookToken: AccountColorToken = .secondary
     /// On an account's own page, a window's "Runs out … before reset" fact is the alarm only when the page's
     /// outcome is not already one, so a 5-hour window that empties while the week lasts still gets its red.
     public static func windowRunOutIsAlarm(_ horizon: AccountHorizon) -> Bool { !horizon.runsOutBeforeReset }

@@ -148,6 +148,16 @@ public struct AccountOverview: Equatable, Sendable {
     /// Judged over every account, including ones hidden from widgets; nil without a current weekly reading.
     public func paceForecast(provider: Provider) -> ProviderPaceForecast? { allRankings[provider]?.forecast }
 
+    /// Provider coverage includes accounts hidden from the widget when it shows that provider.
+    public var providersRunningShort: [Provider] {
+        let visible = Set(accounts.map(\.metadata.provider))
+        return Provider.allCases.compactMap { provider -> (Provider, Date)? in
+            guard visible.contains(provider), let runway = paceForecast(provider: provider)?.coverage?.natural,
+                  runway.runsOutBeforeRefill else { return nil }
+            return (provider, runway.until)
+        }.sorted { $0.1 < $1.1 }.map(\.0)
+    }
+
     /// Accounts holding banked resets, for a provider's tag.
     public struct BankedResetHolders: Equatable, Sendable {
         public let provider: Provider

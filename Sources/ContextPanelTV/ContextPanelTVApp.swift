@@ -270,7 +270,7 @@ struct TVAccountOverviewContent: View {
                     .font(.system(size: 22)).foregroundStyle(TVTokens.color(.saved))
             }
             TVAccountFreshness(overview: overview, now: now)
-            if !overview.accounts.isEmpty { TVAccountHeadline(overview: overview, now: now) }
+            if !overview.accounts.isEmpty { TVAccountHeadline(overview: overview) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if overview.accounts.isEmpty {
