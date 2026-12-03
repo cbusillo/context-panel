@@ -263,6 +263,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
     static let fiveHourGatePoints: Double = 5
     static let unstartedTolerance: TimeInterval = 10 * 60
     static let receiptReflectedAfter: TimeInterval = 30 * 60
+    static let deadlineTieWindow: TimeInterval = 3_600
 
     static func windowHours(_ period: MainLimitWindow?) -> Double {
         switch period {
@@ -402,8 +403,15 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 plans[index].targetDeadline = min(plans[index].targetDeadline, target)
             }
         }
+        // Deadlines within an hour of the earliest in their group count as equal: minutes apart lose nothing.
+        var groupStart: [Date: Date] = [:]
+        for deadline in Set(plans.map(\.deadline)).sorted() {
+            let start = groupStart.values.max().flatMap { deadline.timeIntervalSince($0) < deadlineTieWindow ? $0 : nil }
+            groupStart[deadline] = start ?? deadline
+        }
         plans.sort {
-            $0.deadline != $1.deadline ? $0.deadline < $1.deadline
+            let (lhs, rhs) = (groupStart[$0.deadline]!, groupStart[$1.deadline]!)
+            return lhs != rhs ? lhs < rhs
                 : max(0, $0.remaining - ($0.reserve ?? 0)) > max(0, $1.remaining - ($1.reserve ?? 0))
         }
         var cumulative = 0.0
@@ -626,14 +634,14 @@ extension AccountOverview {
     }
 
     /// The Director's own burn on the use-last account: observed burn minus agent burn from receipts.
-    /// Nil when it can't be measured; the cushion floor then applies.
+    /// Nil without a current burn; the cushion floor then applies.
     static func personalBurn(row: Account, burn: Double?, evidence: UseNextEvidence,
                              pointsPerLaunch: Double?, now: Date) -> Double? {
         guard let burn else { return nil }
         let launches = evidence.receipts.filter { $0.accountID == row.id
             && now.timeIntervalSince($0.launchedAt) <= LaunchReceiptStore.lookback }.count
-        if launches == 0 { return burn }
-        guard let pointsPerLaunch else { return nil }
+        // Unmeasured launch cost counts all of it as personal, so launches move elsewhere and measure it.
+        guard launches > 0, let pointsPerLaunch else { return burn }
         return max(0, burn - Double(launches) * pointsPerLaunch / (LaunchReceiptStore.lookback / 3_600))
     }
 }

@@ -791,6 +791,25 @@ private extension UseNextRanking {
     #expect(ranking([agentOnly, ending]).entry(ending)?.reserve == UseNextRanking.useLastFloor)
 }
 
+// Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
+@Test func useLastCushionHoldsItsUseWhileLaunchCostIsUnmeasured() throws {
+    let personal = Fixture(name: "personal", weeklyUsed: 9, resetHours: 150, burn: 0.7, useLast: true)
+    let others = ["one", "two"].map { Fixture(name: $0, weeklyUsed: 1, resetHours: 150.3, burn: 0) }
+    let receipts = (1...10).map { LaunchReceipt(provider: .openAI, accountID: personal.id,
+                                                launchedAt: rankNow.addingTimeInterval(-Double($0) * hour)) }
+    let result = ranking([personal] + others, evidence: UseNextEvidence(receipts: receipts, readingTimes: [rankNow]))
+    #expect(result.useNextAccountID != personal.id)
+    #expect(result.entry(personal)?.reserve == 91)
+}
+
+@Test func deadlinesWithinAnHourTieAndPreferTheLargerAllowance() {
+    let used = Fixture(name: "used", weeklyUsed: 50, resetHours: 100)
+    let full = Fixture(name: "full", weeklyUsed: 1, resetHours: 100.3)
+    #expect(ranking([used, full]).useNextAccountID == full.id)
+    let later = Fixture(name: "later", weeklyUsed: 1, resetHours: 102)
+    #expect(ranking([used, later]).useNextAccountID == used.id)
+}
+
 // #1003: the cushion is planned personal use before the reset, so it tapers toward the floor instead of being held.
 @Test func launchReceiptStoreReadsOnlyWellFormedRecentReceipts() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
