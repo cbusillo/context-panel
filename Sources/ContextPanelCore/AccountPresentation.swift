@@ -55,6 +55,7 @@ public enum AccountTerms {
     public static let tightest = "Tightest"
     public static let useNext = "Use next"
     public static let useLast = "Use last"
+    public static let cyberAccess = "Cyber access"
     public static let next = "NEXT"
     public static let last = "LAST"
     public static let bankedResets = "Banked resets"

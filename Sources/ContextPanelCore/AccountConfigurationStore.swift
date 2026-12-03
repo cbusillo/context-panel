@@ -534,6 +534,7 @@ public enum AccountConnectorFactory {
                         accountName: account.displayName.isEmpty
                             ? (account.effectiveCodexClient?.displayName ?? "OpenAI")
                             : account.displayName,
+                        cyberAccessEndpoint: CodexAccountConfiguration.codexModelsEndpoint,
                         accountAliases: account.accountAliases ?? [:]
                     )],
                     identityResolver: identityResolver,
@@ -562,7 +563,8 @@ public enum AccountConnectorFactory {
                 return ClaudeOAuthUsageConnector(
                     accounts: [ClaudeOAuthAccountConfiguration(
                         accountID: account.id,
-                        accountName: account.displayName
+                        accountName: account.displayName,
+                        cyberAccessEndpoint: ClaudeOAuthMetadata.modelsEndpoint
                     )],
                     credentialStore: effectiveCredentialStore,
                     identityResolver: identityResolver,

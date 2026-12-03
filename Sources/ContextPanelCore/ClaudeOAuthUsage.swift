@@ -55,17 +55,20 @@ public struct ClaudeOAuthAccountConfiguration: Equatable, Sendable {
     public let accountName: String
     public let tokenEndpoint: URL
     public let usageEndpoint: URL
+    public let cyberAccessEndpoint: URL?
 
     public init(
         accountID: String,
         accountName: String = "Claude",
         tokenEndpoint: URL = ClaudeOAuthMetadata.tokenEndpoint,
-        usageEndpoint: URL = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+        usageEndpoint: URL = URL(string: "https://api.anthropic.com/api/oauth/usage")!,
+        cyberAccessEndpoint: URL? = nil
     ) {
         self.accountID = accountID
         self.accountName = accountName
         self.tokenEndpoint = tokenEndpoint
         self.usageEndpoint = usageEndpoint
+        self.cyberAccessEndpoint = cyberAccessEndpoint
     }
 }
 
@@ -425,12 +428,23 @@ public struct ClaudeOAuthUsageConnector: ProviderConnector {
             generatedAt: now,
             limits: usage.limits.map { $0.replacingMissingConfiguredAccountID(with: account.accountID) },
             resetCredits: await resetCredits(account: account, accessToken: accessToken, now: now),
+            cyberAccess: await cyberAccess(endpoint: account.cyberAccessEndpoint, accessToken: accessToken),
             status: usage.limits.isEmpty ? .unknown : nil,
             accessState: usage.accessState,
             legacyAccountID: localAccountID,
             sharedAccountIdentity: identity,
             accountIdentityStatus: identityResolver == nil ? .resolutionNotEnabled : (material == nil ? .providerIdentityUnavailable : .waitingForSharedKey)
         )
+    }
+
+    private func cyberAccess(endpoint: URL?, accessToken: String) async -> Bool? {
+        guard let endpoint, let response = try? await httpClient.data(for: ConnectorHTTPRequest(
+                url: endpoint, method: "GET",
+                headers: ["Authorization": "Bearer \(accessToken)", "Accept": "application/json",
+                    "User-Agent": ClaudeOAuthMetadata.usageUserAgent, "anthropic-version": "2023-06-01",
+                    "anthropic-beta": ClaudeOAuthMetadata.oauthBetaHeader])),
+              response.statusCode == 200 else { return nil }
+        return ClaudeCyberAccessParser.cyberAccess(from: response.data)
     }
 
     /// A typed name overrides; an empty one uses the profile login (#760).
@@ -648,6 +662,7 @@ private func encodeClaudeOAuthCredentials(_ credentials: ClaudeOAuthCredentials)
 
 public enum ClaudeOAuthMetadata {
     public static let profileEndpoint = URL(string: "https://api.anthropic.com/api/oauth/profile")!
+    public static let modelsEndpoint = URL(string: "https://api.anthropic.com/v1/models?limit=1000")!
     public static let usageUserAgent = "claude-code/2.1.141"
     public static let optionalResetUserAgent = "claude-cli/2.1.286 (external, cli)"
     public static let clientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"

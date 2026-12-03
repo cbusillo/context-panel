@@ -91,13 +91,16 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
     public struct Answers: Encodable, Sendable {
         public let closestAccountID: String?
         public let useNext: [Recommendation]
+        /// Use next limited to accounts with cyber access, for providers where any account has it.
+        public let useNextCyber: [Recommendation]
         /// `tightestAccountID` is the UI's word ("Tightest"); `closestAccountID` stays for existing readers.
-        enum CodingKeys: CodingKey { case closestAccountID, tightestAccountID, useNext }
+        enum CodingKeys: CodingKey { case closestAccountID, tightestAccountID, useNext, useNextCyber }
         public func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(closestAccountID, forKey: .closestAccountID)
             try container.encode(closestAccountID, forKey: .tightestAccountID)
             try container.encode(useNext, forKey: .useNext)
+            try container.encode(useNextCyber, forKey: .useNextCyber)
         }
     }
     public struct Recommendation: Encodable, Sendable {
@@ -129,6 +132,8 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public let observedAt: Date?
         public let windows: [Window]
         public let usageCredits: ProviderUsageCreditSummary?
+        /// The provider lists a cyber access program for this login; null when unknown.
+        public let cyberAccess: Bool?
         public let bankedResets: BankedResets
         public let display: Display?
         public let sharedAccountIdentity: SharedProviderAccountIdentity?
@@ -137,7 +142,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public var resetAssessment: ResetAssessment? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, configurationID, provider, label, state, showInWidgets, useLast, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
+            case id, configurationID, provider, label, state, showInWidgets, useLast, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, cyberAccess, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -155,6 +160,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             try container.encode(observedAt, forKey: .observedAt)
             try container.encode(windows, forKey: .windows)
             try container.encode(usageCredits, forKey: .usageCredits)
+            try container.encode(cyberAccess, forKey: .cyberAccess)
             try container.encode(bankedResets, forKey: .bankedResets)
             try container.encode(display, forKey: .display)
             try container.encodeIfPresent(sharedAccountIdentity?.bound(toLocalAccountID: nil).bound(toUserScope: nil), forKey: .sharedAccountIdentity)
@@ -338,11 +344,12 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         ranking = Provider.allCases.filter { provider in overview.accounts.contains { $0.metadata.provider == provider } }
             .map { overview.useNextRanking(provider: $0) }
         let nextIDs = Set(ranking.compactMap(\.useNextAccountID))
-        answers = Answers(closestAccountID: overview.closest?.id, useNext: ranking.compactMap { ranking in
-            guard let id = ranking.useNextAccountID else { return nil }
-            return Recommendation(provider: ranking.provider, accountID: id,
-                                  reason: AccountTerms.useNextReason(ranking, overview: overview))
-        })
+        let recommendation = { (ranking: UseNextRanking) -> Recommendation? in
+            ranking.useNextAccountID.map { Recommendation(provider: ranking.provider, accountID: $0,
+                                                          reason: AccountTerms.useNextReason(ranking, overview: overview)) }
+        }
+        answers = Answers(closestAccountID: overview.closest?.id, useNext: ranking.compactMap(recommendation),
+            useNextCyber: ranking.compactMap { overview.cyberUseNextRanking(provider: $0.provider) }.compactMap(recommendation))
         let assessments = Dictionary(overview.accounts.compactMap { account in account.resetAssessment.map { (account.id, $0) } },
                                      uniquingKeysWith: { first, _ in first })
         resetPrompts = assessments.values.compactMap { assessment -> ResetPrompt? in
@@ -406,6 +413,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                             isCurrent: window?.isCurrent ?? false)
                     },
                     usageCredits: usageCredits[account.id],
+                    cyberAccess: account.cyberAccess,
                     bankedResets: BankedResets(state: account.bankedState, summary: account.bankedResets),
                     display: Display(account: account, isNext: nextIDs.contains(account.id), now: now),
                     sharedAccountIdentity: report?.sharedAccountIdentity,
@@ -459,6 +467,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                     )
                 },
                 usageCredits: row.report?.usageCredits,
+                cyberAccess: shared?.cyberAccess ?? row.report?.cyberAccess,
                 bankedResets: BankedResets(state: shared?.bankedState ?? resetState, summary: summary),
                 display: shared.map { Display(account: $0, isNext: nextIDs.contains($0.id), now: now) },
                 sharedAccountIdentity: row.report?.sharedAccountIdentity,

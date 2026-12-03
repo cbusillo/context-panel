@@ -599,6 +599,13 @@ public extension AccountOverview {
         }
     }
 
+    /// The same ranking limited to accounts the provider lists with cyber access; nil when none has it.
+    func cyberUseNextRanking(provider: Provider) -> UseNextRanking? {
+        let rows = accounts.filter { $0.metadata.provider == provider && $0.cyberAccess == true }
+        guard !rows.isEmpty else { return nil }
+        return UseNextRanking.make(provider: provider, rows: rows, evidence: launchEvidence, now: rankedAt)
+    }
+
     func useNextRanking(provider: Provider, evidence suppliedEvidence: UseNextEvidence? = nil) -> UseNextRanking {
         if suppliedEvidence == nil, let ranking = rankings[provider] { return ranking }
         return UseNextRanking.make(provider: provider, rows: accounts.filter { $0.metadata.provider == provider },

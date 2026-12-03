@@ -507,7 +507,8 @@ public struct AccountDashboardDetail: View {
                      + Text(" · \(account.stateText)" + (account.observedAt.map { " · updated " + AccountPaceText.when($0, now: now) } ?? ""))
                      + (Provider.allCases.contains(where: { overview.useNext(provider: $0)?.id == account.id })
                         ? Text(" · " + AccountTerms.useNext).fontWeight(.semibold).foregroundColor(palette.provider(account.metadata.provider)) : Text(""))
-                     + (account.metadata.useLast ? Text(" · " + AccountTerms.useLast) : Text("")))
+                     + (account.metadata.useLast ? Text(" · " + AccountTerms.useLast) : Text(""))
+                     + (account.cyberAccess == true ? Text(" · " + AccountTerms.cyberAccess) : Text("")))
                         .font(.system(size: 12)).foregroundStyle(palette.secondary)
                 }
             }

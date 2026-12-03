@@ -355,6 +355,7 @@ public struct CodexAccountConfiguration: Equatable, Sendable {
     public let accountName: String
     public let endpoint: URL
     public let modelAvailabilityEndpoint: URL?
+    public let cyberAccessEndpoint: URL?
 
     public init(
         configuredAccountID: String? = nil,
@@ -362,6 +363,7 @@ public struct CodexAccountConfiguration: Equatable, Sendable {
         accountName: String? = nil,
         endpoint: URL = URL(string: "https://chatgpt.com/backend-api/wham/usage")!,
         modelAvailabilityEndpoint: URL? = nil,
+        cyberAccessEndpoint: URL? = nil,
         accountAliases: [String: String] = [:]
     ) {
         self.configuredAccountID = configuredAccountID
@@ -370,7 +372,11 @@ public struct CodexAccountConfiguration: Equatable, Sendable {
         self.accountName = accountName ?? ConnectorRedactor.redactedPath(authPath)
         self.endpoint = endpoint
         self.modelAvailabilityEndpoint = modelAvailabilityEndpoint ?? Self.defaultModelAvailabilityEndpoint(for: endpoint)
+        self.cyberAccessEndpoint = cyberAccessEndpoint
     }
+
+    /// Codex hides models newer than the client; a high client version lists every model.
+    public static let codexModelsEndpoint = URL(string: "https://chatgpt.com/backend-api/codex/models?client_version=999.0.0")!
 
     private static func defaultModelAvailabilityEndpoint(for endpoint: URL) -> URL? {
         guard endpoint.host == "chatgpt.com" else { return nil }
@@ -463,6 +469,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
                 observedAt: now
             )
             let availability = await modelAvailability(for: account, auth: auth, usageData: data)
+            let cyberAccess = await cyberAccess(for: account, auth: auth)
             let snapshots = try CodexUsagePayloadParser.snapshots(from: data, modelAvailability: availability)
             let observedAccountID = localAccountID
             let limits = snapshots.flatMap { snapshot in
@@ -485,6 +492,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
                 usageCredits: snapshots.first?.credits.map {
                     ProviderUsageCreditSummary(hasCredits: $0.hasCredits, unlimited: $0.unlimited, balance: $0.balance.flatMap(Double.init))
                 },
+                cyberAccess: cyberAccess,
                 accessState: snapshots.first?.creditBackedAccess ?? .unknown,
                 legacyAccountID: legacyLocalAccountID,
                 sharedAccountIdentity: identity,
@@ -619,6 +627,14 @@ public struct CodexRateLimitConnector: ProviderConnector {
             throw ConnectorError.httpFailure(operation: "ChatGPT models endpoint", statusCode: response.statusCode)
         }
         return try CodexModelAvailabilityParser.availability(from: response.data)
+    }
+
+    private func cyberAccess(for account: CodexAccountConfiguration, auth: CodexAuthTokens) async -> Bool? {
+        guard let endpoint = account.cyberAccessEndpoint,
+              let response = try? await httpClient.data(for: ConnectorHTTPRequest(
+                  url: endpoint, method: "GET", headers: authorizedHeaders(auth: auth))),
+              (200..<300).contains(response.statusCode) else { return nil }
+        return CodexCyberAccessParser.cyberAccess(from: response.data)
     }
 
     private func fetchResetCreditDetails(endpoint: URL, auth: CodexAuthTokens) async throws -> Data {

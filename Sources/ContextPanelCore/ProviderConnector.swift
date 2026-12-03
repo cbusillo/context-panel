@@ -199,6 +199,8 @@ public struct ProviderConnectorReport: Equatable, Sendable {
     public let limits: [UsageLimit]
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
+    /// Whether the provider lists a cyber access program for this login; nil when the read failed or said nothing.
+    public let cyberAccess: Bool?
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let errorMessage: String?
@@ -215,6 +217,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         limits: [UsageLimit],
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
+        cyberAccess: Bool? = nil,
         status: UsageStatus? = nil,
         accessState: ProviderAccessState = .unknown,
         errorMessage: String? = nil,
@@ -230,6 +233,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         self.limits = limits
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
+        self.cyberAccess = cyberAccess
         self.status = status ?? UsageSnapshot(generatedAt: generatedAt, limits: limits).aggregateStatus
         self.accessState = accessState.retainingCurrentProviderObservation(for: self.status)
         self.errorMessage = errorMessage.map(ConnectorRedactor.safeErrorDescription)
@@ -351,7 +355,8 @@ public struct ProviderConnectorRuntime: Sendable {
                 }
                 deduplicated[existingIndex] = merged.replacingCredits(
                     reset: ProviderResetCreditSummary.preferred(existing.resetCredits, report.resetCredits),
-                    usage: merged.usageCredits ?? existing.usageCredits ?? report.usageCredits
+                    usage: merged.usageCredits ?? existing.usageCredits ?? report.usageCredits,
+                    cyberAccess: merged.cyberAccess ?? existing.cyberAccess ?? report.cyberAccess
                 )
             } else {
                 indexesByAccount[key] = deduplicated.count
@@ -408,6 +413,7 @@ private extension ProviderConnectorReport {
             limits: limits.map { $0.replacingMissingConfiguredAccountID(with: fallback, accountName: replacementAccountName) },
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            cyberAccess: cyberAccess,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -417,8 +423,8 @@ private extension ProviderConnectorReport {
         )
     }
 
-    func replacingCredits(reset: ProviderResetCreditSummary?, usage: ProviderUsageCreditSummary?) -> ProviderConnectorReport {
-        guard resetCredits != reset || usageCredits != usage else { return self }
+    func replacingCredits(reset: ProviderResetCreditSummary?, usage: ProviderUsageCreditSummary?, cyberAccess cyber: Bool?) -> ProviderConnectorReport {
+        guard resetCredits != reset || usageCredits != usage || cyberAccess != cyber else { return self }
         return ProviderConnectorReport(
             provider: provider,
             accountID: accountID,
@@ -428,6 +434,7 @@ private extension ProviderConnectorReport {
             limits: limits,
             resetCredits: reset,
             usageCredits: usage,
+            cyberAccess: cyber,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
