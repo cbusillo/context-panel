@@ -113,15 +113,17 @@ private func ranking(_ fixtures: [Fixture], provider: Provider = .openAI, eviden
     #expect(AccountTerms.coverageOutlook(forecast, now: rankNow).tone == .available)
 }
 
-@Test func providerCoverageWarnsAboutTheGapAfterEarlierRefills() throws {
+@Test func providerCoverageShowsALaterGapWithoutAnEarlyRunOutWarning() throws {
     let first = Fixture(name: "first", weeklyUsed: 75, resetHours: 10, burn: 3)
     let later = Fixture(name: "later", weeklyUsed: 50, resetHours: 30, burn: 2)
     let view = overview([first, later])
     let forecast = try #require(view.paceForecast(provider: .openAI))
     let natural = try #require(forecast.coverage?.natural)
     #expect(natural.until == rankNow.addingTimeInterval(55 * hour))
-    #expect(view.providersRunningShort == [.openAI])
-    #expect(AccountTerms.coverageOutlook(forecast, now: rankNow).line.hasPrefix("Runs out in"))
+    #expect(view.providersRunningShort.isEmpty)
+    let outlook = AccountTerms.coverageOutlook(forecast, now: rankNow)
+    #expect(outlook.tone == .available)
+    #expect(outlook.line.hasPrefix("Covered for ~"))
 }
 
 @Test func bankedResetCanExtendCoverageWithoutClearingTheProviderWarning() throws {

@@ -222,6 +222,8 @@ struct AccountGlanceWidget: View {
     private func mediumCard(_ provider: Provider, account: AccountOverview.Account?,
                             overview: AccountOverview, isNext: Bool) -> some View {
         let horizon = account?.horizon(now: now)
+        let forecast = snapshot.state == .stale || overview.widgetShowsOnlySavedUsage ? nil : overview.paceForecast(provider: provider)
+        let coverage = AccountTerms.coverageOutlook(forecast, now: now)
         let own = account.flatMap { account in
             horizon.map {
                 $0.isCurrent ? AccountTerms.outcomeShort(account, $0, now: now) : AccountTerms.accountTiming(account, now: now)
@@ -242,6 +244,10 @@ struct AccountGlanceWidget: View {
             } else {
                 Text(AccountTerms.noEligibleAccount).font(.system(size: 10)).foregroundStyle(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                if forecast?.coverage != nil {
+                    Text(coverage.compact).font(.system(size: AccountTextSize.glanceMinimum))
+                        .foregroundStyle(palette.color(coverage.tone)).lineLimit(2)
+                }
             }
             if let own {
                 Text(own).font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
@@ -257,7 +263,7 @@ struct AccountGlanceWidget: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(account.map { $0.glanceAccessibilityText(now: now, isNext: isNext) }
-                                ?? provider.accountDisplayName + ", " + AccountTerms.noEligibleAccount)
+                            ?? [provider.accountDisplayName, AccountTerms.noEligibleAccount, coverage.line].joined(separator: ", "))
         .cpwNavigationHint(account == nil ? "Opens Context Panel" : "Opens this account")
     }
 

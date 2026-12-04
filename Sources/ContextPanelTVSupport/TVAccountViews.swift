@@ -251,17 +251,24 @@ public struct TVAccountGroups: View {
     }
 
     public var body: some View {
+        let providers = tvProviders(overview)
+        let showsBankedCoverage = providers.contains { provider in
+            overview.paceForecast(provider: provider)?.coverage?.withBankedResets != nil
+        }
         HStack(alignment: .top, spacing: 24) {
-            ForEach(tvProviders(overview), id: \.self) { provider in
+            ForEach(providers, id: \.self) { provider in
                 let next = excludesUseNext ? overview.useNext(provider: provider)?.id : nil
                 let accounts = overview.accounts.filter { $0.metadata.provider == provider && $0.id != next }
                 VStack(alignment: .leading, spacing: 12) {
                     let summary = AccountTerms.coverageOutlook(overview.paceForecast(provider: provider), now: now)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(summary.line).foregroundStyle(TVTokens.color(summary.tone))
+                        Text(summary.compact).foregroundStyle(TVTokens.color(summary.tone))
                         if let banked = summary.banked { Text(banked).foregroundStyle(TVTokens.color(.secondary)) }
                     }
-                    .font(.system(size: 20)).lineLimit(2)
+                    .font(.system(size: 20)).lineLimit(1).minimumScaleFactor(0.9)
+                    .frame(height: showsBankedCoverage ? 52 : nil, alignment: .topLeading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel([summary.line, summary.banked].compactMap { $0 }.joined(separator: ", "))
                     ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                         if index > 0 { Rectangle().fill(TVTokens.color(.line)).frame(height: 1) }
                         TVAccountAction(action: openAccount.map { open in { open(account.id) } }) {

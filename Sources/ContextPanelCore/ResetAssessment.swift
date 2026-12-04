@@ -79,7 +79,7 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         public let until: Date
         /// A lower bound when the forecast reached the end of its lookahead without a gap.
         public let reachesLookahead: Bool
-        public var runsOutBeforeRefill: Bool { !reachesLookahead }
+        public let runsOutBeforeRefill: Bool
     }
 
     public let natural: Runway
@@ -90,7 +90,7 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         let lanes = plans.compactMap { Lane(plan: $0, now: now) }
         guard !lanes.isEmpty, lanes.count == plans.count else { return nil }
         let base = Self.walk(lanes, pace: pace, now: now, applyingBankedResets: false)
-        if base.runsOutBeforeRefill, plans.contains(where: { plan in
+        if !base.reachesLookahead, plans.contains(where: { plan in
             if let credits = plan.credits {
                 return plan.creditPoints == nil && (credits.expiresAt ?? .distantFuture) > base.until
             }
@@ -133,10 +133,12 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         let end = now.addingTimeInterval(4 * UseNextRanking.weekHours * 3_600)
         var lanes = initial
         var time = now
+        var reachedRefill = false
         while time < end {
             // Start in Use next's quota order. Move a freshly refilled lane behind the ones still in flight.
             let due = lanes.filter { $0.refill == time }
             if !due.isEmpty {
+                reachedRefill = true
                 lanes.removeAll { $0.refill == time }
                 for var lane in due {
                     lane.quota = 100
@@ -168,10 +170,10 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
                 let until = min(end, nextRefill, lanes[index].creditsExpireAt ?? end)
                 time = spend(&lanes[index].credits, pace: pace, from: time, until: until)
             } else {
-                return Runway(until: time, reachesLookahead: false)
+                return Runway(until: time, reachesLookahead: false, runsOutBeforeRefill: !reachedRefill)
             }
         }
-        return Runway(until: end, reachesLookahead: true)
+        return Runway(until: end, reachesLookahead: true, runsOutBeforeRefill: false)
     }
 
     private static func nextBankedReset(in lanes: [Lane], at time: Date) -> (Int, Date)? {
