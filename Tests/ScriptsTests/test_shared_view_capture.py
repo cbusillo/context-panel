@@ -199,6 +199,7 @@ class FakeRunner:
         catalog: dict[str, Any] | None = None,
         fail_at: str | None = None,
         timeout_at: str | None = None,
+        command_durations: dict[str, float] | None = None,
         fail_at_call: tuple[str, int] | None = None,
         timeout_at_call: tuple[str, int] | None = None,
         create_result: CommandResult | None = None,
@@ -233,6 +234,7 @@ class FakeRunner:
         self.catalog = catalog or simulator_catalog()
         self.fail_at = fail_at
         self.timeout_at = timeout_at
+        self.command_durations = command_durations or {}
         self.fail_at_call = fail_at_call
         self.timeout_at_call = timeout_at_call
         self.create_result = create_result
@@ -288,7 +290,7 @@ class FakeRunner:
             return CommandResult(124, "", self.private_stderr, timed_out=True)
         if self.fail_at_call == verb_call:
             return CommandResult(1, "", self.private_stderr)
-        if self.timeout_at == verb:
+        if self.timeout_at == verb or self.command_durations.get(verb, 0) > timeout:
             return CommandResult(124, "", self.private_stderr, timed_out=True)
         if self.fail_at == verb:
             return CommandResult(1, "", self.private_stderr)
@@ -1282,6 +1284,32 @@ class SharedViewCaptureTests(unittest.TestCase):
                          {(f"visionos.{kind}", cell) for kind in ("app", "widget") for cell in ("baseline", "stress")})
         self.assertEqual({item["status"] for item in results.values()}, {"captured"})
         self.assertEqual(sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in runner.calls), 1)
+
+    def test_slow_ipad_install_and_delete_keep_all_four_captures(self) -> None:
+        self.write_plan(["ipados.app", "ipados.widget"])
+        self.write_config(("ipados",))
+        for command, duration in (("install", 348.0), ("delete", 36.1)):
+            with self.subTest(command=command):
+                runner = FakeRunner(command_durations={command: duration})
+
+                exit_code, receipt = self.execute(runner)
+
+                self.assertEqual(EXIT_OK, exit_code)
+                self.assertEqual(["captured"] * 4, [item["status"] for item in receipt["captures"]])
+                self.assertEqual(4, len(list(self.output_root.rglob("*.png"))))
+                self.assertIsNone(runner.created_simulator_id)
+
+    def test_ipad_delete_that_never_finishes_discards_completed_captures(self) -> None:
+        self.write_plan(["ipados.app", "ipados.widget"])
+        self.write_config(("ipados",))
+        runner = FakeRunner(timeout_at="delete")
+
+        exit_code, receipt = self.execute(runner)
+
+        self.assertEqual(EXIT_UNKNOWN, exit_code)
+        self.assert_capture_errors(receipt, *("simctl-delete-timeout",) * 4)
+        self.assertEqual(4, runner.verb_call_counts["xcresulttool"])
+        self.assertFalse(list(self.output_root.rglob("*.png")))
 
     def test_reference_visionos_cells_share_one_simulator_without_erasing_it(self) -> None:
         self.write_config(("visionos",))
