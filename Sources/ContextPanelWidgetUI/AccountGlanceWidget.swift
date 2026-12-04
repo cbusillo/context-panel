@@ -130,7 +130,8 @@ struct AccountGlanceWidget: View {
             }
             .accessibilityElement(children: .ignore)
             .padding(.bottom, 5)
-            .accessibilityLabel([headline.lead, headline.rest, overview.widgetShowsOnlySavedUsage ? observationText(overview, rows: shown) : ""]
+            .accessibilityLabel([headline.short ? overview.providerHeadline() : headline.lead, headline.rest,
+                                 overview.widgetShowsOnlySavedUsage ? observationText(overview, rows: shown) : ""]
                 .filter { !$0.isEmpty }.joined(separator: " "))
             if picks.isEmpty {
                 Text(AccountTerms.noEligibleAccount).font(.system(size: 11, weight: .medium))
@@ -204,7 +205,8 @@ struct AccountGlanceWidget: View {
                     .font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([AccountTerms.widgetTitle, headline.lead, headline.rest].filter { !$0.isEmpty }.joined(separator: " "))
+            .accessibilityLabel([AccountTerms.widgetTitle, headline.short ? overview.providerHeadline() : headline.lead, headline.rest]
+                .filter { !$0.isEmpty }.joined(separator: " "))
             HStack(alignment: .top, spacing: 6) {
                 ForEach(picks, id: \.provider) { pick in
                     let card = mediumCard(pick.provider, account: pick.account, overview: overview,
@@ -276,6 +278,8 @@ struct AccountGlanceWidget: View {
                 + Text(headline.rest.isEmpty ? "" : " " + headline.rest).foregroundStyle(palette.secondary))
                 .font(.system(size: 13.5, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.bottom, 5)
+                .accessibilityLabel(headline.short ? overview.providerHeadline() : [headline.lead, headline.rest]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(totals) { total in
                     let members = rows.filter { $0.metadata.provider == total.provider }

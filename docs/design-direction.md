@@ -16,7 +16,7 @@ on the Mac app, widgets, iPhone, iPad, Vision Pro, Watch, and Apple TV. Shared
 wording and account charts live in `Sources/ContextPanelCore`.
 
 - **One sentence first.** The headline names a provider projected to run out
-  before its next refill, such as "Claude runs out early." Other providers'
+  before a refill, such as "Claude runs out early." Other providers'
   spare capacity does not cover Claude. Coverage stays unknown when the reading
   or pace is missing.
 - **Coverage per provider.** Show how long quota lasts at the measured pace
@@ -35,8 +35,8 @@ wording and account charts live in `Sources/ContextPanelCore`.
   the reset, and the share to spare at the reset. If the provider reports only
   a short window, the horizon follows that window without inventing a weekly allowance.
 - **Red marks a run-out.** An account's own date is red when it runs out before
-  its reset. A provider's coverage is red when it runs out before the next
-  refill, green when it reaches the refill, and neutral when coverage is unknown.
+  its reset. A provider's coverage is red if it goes dry between refills,
+  green while it stays covered, and neutral when coverage is unknown.
 - **Provider identity** is the provider's name in its own hue (teal OpenAI,
   ochre Claude, violet Google), and each "Use next" card is a calm tint of that
   hue. Text and hues meet 4.5:1 contrast in light and dark, which a test

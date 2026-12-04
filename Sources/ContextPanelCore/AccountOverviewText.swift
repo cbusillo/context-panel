@@ -17,7 +17,7 @@ public extension AccountOverview {
         let assessed = providers.filter { paceForecast(provider: $0)?.coverage != nil }
         if assessed.isEmpty { return "Coverage unknown." }
         if assessed.count < providers.count { return compact ? "Some coverage unknown." : "No early run-outs in measured coverage." }
-        return compact ? "Covered to refill." : "Providers are covered to their next refill."
+        return compact ? "Covered at this pace." : "Providers stay covered at this pace."
     }
 }
 
@@ -36,6 +36,7 @@ public extension AccountTerms {
     private static func runway(_ runway: ProviderCoverage.Runway, now: Date, compact: Bool = false) -> String {
         if runway.until <= now { return "Out of quota now" }
         let duration = AccountPaceText.span(runway.until.timeIntervalSince(now))
+        if runway.runsOutBeforeRefill { return (compact ? "Out in ~" : "Runs out in ~") + duration }
         let prefix = compact ? "Covered " : "Covered for "
         return prefix + (runway.reachesLookahead ? (compact ? "≥" : "at least ") : "~") + duration
     }

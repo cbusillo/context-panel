@@ -67,6 +67,7 @@ public struct AccountOverview: Equatable, Sendable {
         /// 5-hour, weekly or daily, inferred from the provider's labels; nil when unknown.
         public var period: MainLimitWindow? = nil
         public var isAccountCapacityLimit: Bool = true
+        var usesEventDrivenFreshness = false
         public var isCurrent: Bool {
             [.healthy, .close, .limited].contains(status) && confidence != .unknown && assumption == nil
         }
@@ -290,7 +291,8 @@ public struct AccountOverview: Equatable, Sendable {
                        }, modelLabel: AccountTerms.modelName(limit.modelLabel, provider: limit.provider).map { ConnectorRedactor.safeErrorDescription($0) },
                        periodLabel: limit.windowLabel.map { ConnectorRedactor.safeErrorDescription($0) },
                        status: isSavedSnapshot ? .stale : windowStatus(limit),
-                       period: MainLimitWindow.infer(from: limit), isAccountCapacityLimit: limit.isAccountCapacityLimit)
+                       period: MainLimitWindow.infer(from: limit), isAccountCapacityLimit: limit.isAccountCapacityLimit,
+                       usesEventDrivenFreshness: limit.usesEventDrivenFreshness)
             }
             let observed = main.compactMap(\.lastUpdatedAt).min() ?? (report?.status == .failure ? nil : report?.generatedAt)
             let fresh = limits.filter { windowStatus($0) != .stale }

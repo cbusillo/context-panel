@@ -35,7 +35,7 @@ public struct ProviderPaceForecast: Codable, Equatable, Sendable {
         runsOutBeforeRefill = complete && pace * hours > capacityUntilRefillPoints
         refillsUnused = Self.unused(plans.map { ($0.remaining, max(0, $0.refill.timeIntervalSince(now) / 3_600)) }, pace: pace)
         let alreadyEmpty = plans.allSatisfy { $0.remaining == 0 && $0.credits == nil }
-        let idleGoogle = provider == .google && plans.allSatisfy { $0.row.mainWindow?.assumption == .scheduledReset }
+        let idleGoogle = provider == .google && plans.allSatisfy { $0.row.mainWindow?.usesEventDrivenFreshness == true }
         coverage = complete && (measured || alreadyEmpty || idleGoogle) ? ProviderCoverage(plans: plans, pace: pace, now: now) : nil
     }
 
@@ -79,7 +79,7 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         public let until: Date
         /// A lower bound when the forecast reached the end of its lookahead without a gap.
         public let reachesLookahead: Bool
-        public let runsOutBeforeRefill: Bool
+        public var runsOutBeforeRefill: Bool { !reachesLookahead }
     }
 
     public let natural: Runway
@@ -89,7 +89,14 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         guard pace.isFinite, pace >= 0 else { return nil }
         let lanes = plans.compactMap { Lane(plan: $0, now: now) }
         guard !lanes.isEmpty, lanes.count == plans.count else { return nil }
-        natural = Self.walk(lanes, pace: pace, now: now, applyingBankedResets: false)
+        let base = Self.walk(lanes, pace: pace, now: now, applyingBankedResets: false)
+        if base.runsOutBeforeRefill, plans.contains(where: { plan in
+            if let credits = plan.credits {
+                return plan.creditPoints == nil && (credits.expiresAt ?? .distantFuture) > base.until
+            }
+            return plan.row.spendsUsageCredits
+        }) { return nil }
+        natural = base
         if !natural.reachesLookahead && lanes.contains(where: { !$0.bankedExpiries.isEmpty }) {
             let extended = Self.walk(lanes, pace: pace, now: now, applyingBankedResets: true)
             withBankedResets = extended.until > natural.until ? extended : nil
@@ -109,10 +116,12 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
 
         init?(plan: SpendPlan, now: Date) {
             guard let window = plan.row.mainWindow, window.period != .fiveHour else { return nil }
-            period = UseNextRanking.windowHours(window.period) * 3_600
+            let monthly = window.periodLabel.map { CodexResetPlan.monthlyWindowLabels.contains($0.lowercased()) } == true
+            // Monthly plans cannot refill a second time within the four-week lookahead.
+            period = (monthly ? 4 * UseNextRanking.weekHours : UseNextRanking.windowHours(window.period)) * 3_600
             startsNewWindowOnBankedReset = plan.row.metadata.provider == .openAI
             quota = plan.remaining
-            refill = plan.unstarted ? nil : plan.refill
+            refill = monthly ? window.naturalResetAt.flatMap { $0 > now ? $0 : nil } : plan.unstarted ? nil : plan.refill
             bankedExpiries = Array(plan.row.bankedExpiries(after: now).sorted()
                 .prefix(Int(plan.bankedPoints / 100)))
             credits = plan.creditPoints ?? 0
@@ -124,12 +133,10 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
         let end = now.addingTimeInterval(4 * UseNextRanking.weekHours * 3_600)
         var lanes = initial
         var time = now
-        var refilled = false
         while time < end {
             // Start in Use next's quota order. Move a freshly refilled lane behind the ones still in flight.
             let due = lanes.filter { $0.refill == time }
             if !due.isEmpty {
-                refilled = true
                 lanes.removeAll { $0.refill == time }
                 for var lane in due {
                     lane.quota = 100
@@ -139,36 +146,38 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
             }
 
             let nextRefill = lanes.compactMap(\.refill).min() ?? end
-            if applyingBankedResets, let index = nextBankedReset(in: lanes, after: time) {
-                // Use a reset on its own empty account while it is valid, even when another account still has quota.
+            let spendingIndex = lanes.firstIndex { $0.quota > 0 }
+            let banked = applyingBankedResets ? nextBankedReset(in: lanes, at: time) : nil
+            if let (index, expiry) = banked, spendingIndex == nil || expiry == time {
+                // Drain ordinary quota first. An expiring reset on an empty account can be applied just before expiry.
                 var lane = lanes.remove(at: index)
-                lane.bankedExpiries.removeAll { $0 <= time }
+                lane.bankedExpiries.removeAll { $0 < time }
                 lane.bankedExpiries.removeFirst()
                 lane.quota = 100
                 if lane.startsNewWindowOnBankedReset {
                     lane.refill = time.addingTimeInterval(lane.period)
                 }
                 lanes.append(lane)
-            } else if let index = lanes.firstIndex(where: { $0.quota > 0 }) {
+            } else if let index = spendingIndex {
                 if pace > 0 && lanes[index].refill == nil {
                     lanes[index].refill = time.addingTimeInterval(lanes[index].period)
                 }
-                let until = min(end, nextRefill, lanes[index].refill ?? end)
+                let until = min(end, nextRefill, lanes[index].refill ?? end, banked?.1 ?? end)
                 time = spend(&lanes[index].quota, pace: pace, from: time, until: until)
             } else if let index = lanes.firstIndex(where: { $0.credits > 0 && ($0.creditsExpireAt ?? end) > time }) {
                 let until = min(end, nextRefill, lanes[index].creditsExpireAt ?? end)
                 time = spend(&lanes[index].credits, pace: pace, from: time, until: until)
             } else {
-                return Runway(until: time, reachesLookahead: false, runsOutBeforeRefill: !refilled)
+                return Runway(until: time, reachesLookahead: false)
             }
         }
-        return Runway(until: end, reachesLookahead: true, runsOutBeforeRefill: false)
+        return Runway(until: end, reachesLookahead: true)
     }
 
-    private static func nextBankedReset(in lanes: [Lane], after time: Date) -> Int? {
+    private static func nextBankedReset(in lanes: [Lane], at time: Date) -> (Int, Date)? {
         lanes.enumerated().filter { $0.element.quota == 0 }.compactMap { index, lane in
-            lane.bankedExpiries.first { $0 > time }.map { (index, $0) }
-        }.min { $0.1 < $1.1 }?.0
+            lane.bankedExpiries.first { $0 >= time }.map { (index, $0) }
+        }.min { $0.1 < $1.1 }
     }
 
     private static func spend(_ quota: inout Double, pace: Double, from time: Date, until: Date) -> Date {

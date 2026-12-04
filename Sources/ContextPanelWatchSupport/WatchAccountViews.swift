@@ -22,6 +22,7 @@ public struct WatchAccountHeadline: View {
             .foregroundStyle(WatchTokens.color(overview.providersRunningShort.isEmpty ? .primary : .critical))
             .font(.system(size: textSize, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(overview.providerHeadline())
     }
 }
 
@@ -178,7 +179,7 @@ public struct WatchAccountRectangularFace: View {
                     .foregroundStyle(WatchTokens.color(AccountAlarm.outcomeToken(account, horizon)))
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(headline + " "
+            .accessibilityLabel(overview.providerHeadline() + " "
                 + presentation.accessibilityText)
         } else {
             Text(AccountTerms.addFirstAccount).font(.system(size: 12))

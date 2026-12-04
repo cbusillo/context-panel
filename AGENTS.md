@@ -46,7 +46,7 @@ standing product rules.
   account runs out or how much it has to spare at its reset. Keep its run-out
   date red on its row. Provider groups show how long coverage lasts at the
   measured pace and how much quota refills unused. The headline and widget name
-  a provider that runs out before its next refill. Keep that provider red even
+  a provider that runs out between refills. Keep that provider red even
   when another provider has spare capacity. Show any extension from applying
   banked resets separately. Account state words come from
   `Sources/ContextPanelCore/AccountOverviewText.swift` (for example Available,
