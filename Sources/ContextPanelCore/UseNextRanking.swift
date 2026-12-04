@@ -388,10 +388,6 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 burnEstimated: burn == nil, unstarted: unstarted, reserve: reserve, notes: notes,
                 credits: evidence.credits?[row.id], gatedUntil: gatedUntil, now: now))
         }
-        let forecast = current.isEmpty ? nil : ProviderPaceForecast(provider: provider, plans: plans, pace: pace, measured: !measured.isEmpty,
-            complete: plans.count == current.count && current.count == rows.filter {
-                $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
-            }.count, now: now)
         // Emptying a protected account requires using the other quota first.
         let protectedExpiry = plans.filter {
             ($0.reserve ?? 0) > 0 && $0.deadline < $0.refill
@@ -414,6 +410,10 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             return lhs != rhs ? lhs < rhs
                 : max(0, $0.remaining - ($0.reserve ?? 0)) > max(0, $1.remaining - ($1.reserve ?? 0))
         }
+        let forecast = current.isEmpty ? nil : ProviderPaceForecast(provider: provider, plans: plans, pace: pace, measured: !measured.isEmpty,
+            complete: plans.count == current.count && current.count == rows.filter {
+                $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
+            }.count, now: now)
         var cumulative = 0.0
         let currentPlans = plans.filter { $0.gatedUntil == nil }
         let expiryPace = ProviderPaceForecast.expiryPace(currentPlans.filter { !$0.spendingCredits }, now: now)

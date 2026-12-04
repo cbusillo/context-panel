@@ -1,5 +1,45 @@
+import Foundation
+
 public extension Provider {
     var accountDisplayName: String { self == .anthropic ? "Claude" : displayName }
+}
+
+public extension AccountOverview {
+    func providerHeadline(compact: Bool = false) -> String {
+        let short = providersRunningShort
+        if !short.isEmpty {
+            if compact, let first = short.first { return first.accountDisplayName + " runs out early." }
+            let names = ListFormatter.localizedString(byJoining: short.map(\.accountDisplayName))
+            return names + (short.count == 1 ? " runs" : " run") + " out before refill."
+        }
+        let providers = Set(accounts.map(\.metadata.provider))
+        if providers.isEmpty { return AccountTerms.addFirstAccount }
+        let assessed = providers.filter { paceForecast(provider: $0)?.coverage != nil }
+        if assessed.isEmpty { return "Coverage unknown." }
+        if assessed.count < providers.count { return compact ? "Some coverage unknown." : "No early run-outs in measured coverage." }
+        return compact ? "Covered to refill." : "Providers are covered to their next refill."
+    }
+}
+
+public extension AccountTerms {
+    static func coverageOutlook(_ forecast: ProviderPaceForecast?, now: Date) -> (line: String, compact: String, banked: String?, tone: AccountColorToken) {
+        guard let forecast, let coverage = forecast.coverage else { return ("Coverage unknown", "Coverage unknown", nil, .secondary) }
+        let natural = coverage.natural
+        let points = Int(forecast.refillsUnused.rounded())
+        let spare = points == 0 ? "No quota refills unused" : "~\(points) quota point\(points == 1 ? "" : "s") refill unused"
+        let line = runway(natural, now: now) + " · " + spare
+        let compact = runway(natural, now: now, compact: true) + " · " + (points == 0 ? "0" : "~\(points)") + " pts unused"
+        let banked = coverage.withBankedResets.map { "If you apply banked resets, " + runway($0, now: now).lowercased() }
+        return (line, compact, banked, natural.runsOutBeforeRefill ? .critical : .available)
+    }
+
+    private static func runway(_ runway: ProviderCoverage.Runway, now: Date, compact: Bool = false) -> String {
+        if runway.until <= now { return "Out of quota now" }
+        let duration = AccountPaceText.span(runway.until.timeIntervalSince(now))
+        if runway.runsOutBeforeRefill { return (compact ? "Out in ~" : "Runs out in ~") + duration }
+        let prefix = compact ? "Covered " : "Covered for "
+        return prefix + (runway.reachesLookahead ? (compact ? "≥" : "at least ") : "~") + duration
+    }
 }
 
 public extension AccountCapacityState {

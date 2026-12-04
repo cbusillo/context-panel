@@ -178,7 +178,7 @@ struct WatchUsageContent: View {
         if snapshot.accountDisplayMetadata != nil, !accounts.accounts.isEmpty {
             let nextIDs = Set(Provider.allCases.compactMap { accounts.useNext(provider: $0)?.id })
             Section(AccountTerms.accounts) {
-                WatchAccountHeadline(overview: accounts, now: presentationDate)
+                WatchAccountHeadline(overview: accounts)
                 if let deadline = accounts.nextDeadline {
                     WatchBankedLine(deadline: deadline, now: presentationDate)
                 }

@@ -67,6 +67,7 @@ public struct AccountOverview: Equatable, Sendable {
         /// 5-hour, weekly or daily, inferred from the provider's labels; nil when unknown.
         public var period: MainLimitWindow? = nil
         public var isAccountCapacityLimit: Bool = true
+        var usesEventDrivenFreshness = false
         public var isCurrent: Bool {
             [.healthy, .close, .limited].contains(status) && confidence != .unknown && assumption == nil
         }
@@ -147,6 +148,16 @@ public struct AccountOverview: Equatable, Sendable {
     /// Will this provider run out before it refills at the measured pace, and how much refills unused (#1079)?
     /// Judged over every account, including ones hidden from widgets; nil without a current weekly reading.
     public func paceForecast(provider: Provider) -> ProviderPaceForecast? { allRankings[provider]?.forecast }
+
+    /// Provider coverage includes accounts hidden from the widget when it shows that provider.
+    public var providersRunningShort: [Provider] {
+        let visible = Set(accounts.map(\.metadata.provider))
+        return Provider.allCases.compactMap { provider -> (Provider, Date)? in
+            guard visible.contains(provider), let runway = paceForecast(provider: provider)?.coverage?.natural,
+                  runway.runsOutBeforeRefill else { return nil }
+            return (provider, runway.until)
+        }.sorted { $0.1 < $1.1 }.map(\.0)
+    }
 
     /// Accounts holding banked resets, for a provider's tag.
     public struct BankedResetHolders: Equatable, Sendable {
@@ -280,7 +291,8 @@ public struct AccountOverview: Equatable, Sendable {
                        }, modelLabel: AccountTerms.modelName(limit.modelLabel, provider: limit.provider).map { ConnectorRedactor.safeErrorDescription($0) },
                        periodLabel: limit.windowLabel.map { ConnectorRedactor.safeErrorDescription($0) },
                        status: isSavedSnapshot ? .stale : windowStatus(limit),
-                       period: MainLimitWindow.infer(from: limit), isAccountCapacityLimit: limit.isAccountCapacityLimit)
+                       period: MainLimitWindow.infer(from: limit), isAccountCapacityLimit: limit.isAccountCapacityLimit,
+                       usesEventDrivenFreshness: limit.usesEventDrivenFreshness)
             }
             let observed = main.compactMap(\.lastUpdatedAt).min() ?? (report?.status == .failure ? nil : report?.generatedAt)
             let fresh = limits.filter { windowStatus($0) != .stale }

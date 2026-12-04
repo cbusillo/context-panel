@@ -98,6 +98,71 @@ private func ranking(_ fixtures: [Fixture], provider: Provider = .openAI, eviden
     overview(fixtures, now: now, evidence: evidence).useNextRanking(provider: provider)
 }
 
+@Test func providerCoverageContinuesAcrossStaggeredRefills() throws {
+    let first = Fixture(name: "first", weeklyUsed: 94, resetHours: 10, burn: 0.8)
+    let later = Fixture(name: "later", weeklyUsed: 50, resetHours: 30, burn: 0.2, showInWidgets: false)
+    let view = overview([first, later], widgetsOnly: true)
+    let forecast = try #require(view.paceForecast(provider: .openAI))
+    let natural = try #require(forecast.coverage?.natural)
+    #expect(natural.reachesLookahead)
+    #expect(!natural.runsOutBeforeRefill)
+    #expect(view.providersRunningShort.isEmpty)
+    #expect(!view.providerHeadline(compact: true).contains("runs out"))
+    let account = try #require(view.accounts.first)
+    #expect(AccountAlarm.outcomeToken(account, account.horizon(now: rankNow)) == .critical)
+    #expect(AccountTerms.coverageOutlook(forecast, now: rankNow).tone == .available)
+}
+
+@Test func providerCoverageShowsALaterGapWithoutAnEarlyRunOutWarning() throws {
+    let first = Fixture(name: "first", weeklyUsed: 75, resetHours: 10, burn: 3)
+    let later = Fixture(name: "later", weeklyUsed: 50, resetHours: 30, burn: 2)
+    let view = overview([first, later])
+    let forecast = try #require(view.paceForecast(provider: .openAI))
+    let natural = try #require(forecast.coverage?.natural)
+    #expect(natural.until == rankNow.addingTimeInterval(55 * hour))
+    #expect(view.providersRunningShort.isEmpty)
+    let outlook = AccountTerms.coverageOutlook(forecast, now: rankNow)
+    #expect(outlook.tone == .available)
+    #expect(outlook.line.hasPrefix("Covered for ~"))
+}
+
+@Test func bankedResetCanExtendCoverageWithoutClearingTheProviderWarning() throws {
+    let claude = Fixture(name: "claude", provider: .anthropic, weeklyUsed: 95, resetHours: 12,
+                         burn: 2, fiveHourUsed: 100, bankedExpiryHours: [20])
+    let openAI = Fixture(name: "openai", weeklyUsed: 20, resetHours: 12, burn: 0.4)
+    let view = overview([claude, openAI])
+    let forecast = try #require(view.paceForecast(provider: .anthropic))
+    let coverage = try #require(forecast.coverage)
+    #expect(coverage.natural.until == rankNow.addingTimeInterval(2.5 * hour))
+    #expect(coverage.withBankedResets?.until == rankNow.addingTimeInterval(62 * hour))
+    #expect(view.providersRunningShort == [.anthropic])
+    #expect(view.providerHeadline(compact: true) == "Claude runs out early.")
+    let outlook = AccountTerms.coverageOutlook(forecast, now: rankNow)
+    #expect(outlook.tone == .critical)
+    #expect(outlook.banked?.hasPrefix("If you apply banked resets") == true)
+}
+
+@Test func providerCoverageStartsAnUntouchedOpenAIClockWhenItStartsSpending() throws {
+    let first = Fixture(name: "first", weeklyUsed: 60, resetHours: 24, burn: 1.25)
+    let untouched = Fixture(name: "untouched", weeklyUsed: 0, resetHours: nil)
+    let coverage = try #require(ranking([first, untouched]).forecast?.coverage)
+    // At hour 24 the first account refills and the untouched account's week starts.
+    // Their 200 points last 160 hours. Neither refills again until hour 192.
+    #expect(coverage.natural.until == rankNow.addingTimeInterval(184 * hour))
+}
+
+@Test func providerCoverageRetainsAnIdleGoogleReadingAndItsAssumedRefill() throws {
+    var google = Fixture(name: "google", provider: .google, weeklyUsed: 90, resetHours: 10, burn: 2,
+                         observedAgo: 72 * hour, eventDriven: true)
+    let before = try #require(ranking([google], provider: .google).forecast?.coverage)
+    #expect(before.natural.until == rankNow.addingTimeInterval(5 * hour))
+    #expect(before.natural.runsOutBeforeRefill)
+    google.resetHours = -1
+    let after = try #require(ranking([google], provider: .google).forecast?.coverage)
+    #expect(after.natural.reachesLookahead)
+    #expect(!after.natural.runsOutBeforeRefill)
+}
+
 @Test func codexExpiredSignInNeverInventsLaunchCapacity() {
     let rows = [
         Fixture(name: "unknown", weeklyUsed: nil, signInExpired: true),
@@ -346,7 +411,12 @@ private extension UseNextRanking {
     let result = ranking([account], evidence: UseNextEvidence(credits: [account.id: capacity]))
     #expect(result.forecast?.creditRunwayUnknown == true)
     #expect(result.forecast?.runsOutBeforeRefill == true)
+    #expect(result.forecast?.coverage?.natural.runsOutBeforeRefill == true)
     #expect(result.forecast?.capacityUntilRefillPoints == 50)
+    let availableAtRunOut = UsageCreditCapacity(available: true, runwayHours: nil,
+        expiresAt: rankNow.addingTimeInterval(60 * hour), observedAt: rankNow)
+    let uncertain = ranking([account], evidence: UseNextEvidence(credits: [account.id: availableAtRunOut]))
+    #expect(uncertain.forecast?.coverage == nil)
     var expired = capacity
     expired = UsageCreditCapacity(available: true, runwayHours: 50, expiresAt: rankNow.addingTimeInterval(-1),
         observedAt: rankNow)

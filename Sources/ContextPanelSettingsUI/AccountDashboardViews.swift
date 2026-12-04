@@ -1,9 +1,7 @@
 import ContextPanelCore
 import SwiftUI
 
-/// Mac overview in the Horizon design: one sentence first, a calm "use next" card per provider, the single
-/// "runs out before reset" callout, then every account as one shape draining toward its weekly reset,
-/// grouped by provider. Hatched red is the only red, and means an account runs out before it resets.
+/// Mac overview with the provider headline, Use next cards and account rows grouped by provider.
 public struct AccountDashboardPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     let overview: AccountOverview
@@ -51,7 +49,6 @@ public struct AccountDashboardPanel: View {
                 Text(emptyMessage).foregroundStyle(palette.secondary)
             } else {
                 useNextCards
-                callout
                 if compactAccounts { compactGroups } else { table }
                 legend
             }
@@ -62,7 +59,7 @@ public struct AccountDashboardPanel: View {
     // MARK: Sentence
 
     private var header: some View {
-        let sentence = AccountTerms.headline(overview.headline(now: now))
+        let sentence = overview.providerHeadline()
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(([now.formatted(.dateTime.weekday(.wide).month(.wide).day())]
@@ -73,8 +70,8 @@ public struct AccountDashboardPanel: View {
                 Spacer(minLength: 8)
                 if !compact { bankedLink }
             }
-            (Text(overview.accounts.isEmpty ? emptyHeadline ?? sentence.lead : sentence.lead).foregroundStyle(palette.primary)
-             + Text(sentence.rest.isEmpty ? "" : " " + sentence.rest).foregroundStyle(palette.tertiary))
+            Text(overview.accounts.isEmpty ? emptyHeadline ?? sentence : sentence)
+                .foregroundStyle(overview.providersRunningShort.isEmpty ? palette.primary : palette.bad)
                 .font(scaledFont(compact ? 24 : 26, weight: .bold)).tracking(-0.4)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -165,57 +162,6 @@ public struct AccountDashboardPanel: View {
                 ?? AccountTerms.useNextUnavailableReason(overview, provider: provider)))
     }
 
-    // MARK: Callout
-
-    /// The single "runs out before reset" callout: every account whose week runs out first, soonest first.
-    @ViewBuilder private var callout: some View {
-        let short = overview.runningShort(now: now)
-        if !short.isEmpty {
-            let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 24))
-            layout {
-                Text(AccountTerms.runsOutBeforeReset.uppercased()).font(scaledFont(10.5, weight: .bold)).tracking(1.2)
-                    .foregroundStyle(palette.color(AccountAlarm.token))
-                    .frame(width: compact ? nil : 110, alignment: .leading)
-                ForEach(short, id: \.account.id) { account, horizon in
-                    Button { openAccount(account) } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 5) {
-                                Image(systemName: AccountGlyphs.runOut).font(scaledFont(10))
-                                Text(account.metadata.label).font(scaledFont(13.5, weight: .semibold)).lineLimit(2)
-                            }
-                            .foregroundStyle(palette.bad)
-                            let outcome = AccountTerms.outcome(account, horizon, now: now)
-                            let providerName = account.metadata.provider.accountDisplayName
-                            let repeatedPrefix = providerName + " · "
-                            let title = outcome.title.hasPrefix(repeatedPrefix)
-                                ? String(outcome.title.dropFirst(repeatedPrefix.count)) : outcome.title
-                            (Text(providerName).foregroundStyle(palette.provider(account.metadata.provider))
-                             + Text(" · " + title))
-                                .font(scaledFont(12, weight: .medium))
-                            Text(outcome.detail).font(scaledFont(12)).foregroundStyle(palette.secondary)
-                            if let banked = overview.bankedBeforeRunOut(account, now: now) {
-                                HStack(spacing: 5) {
-                                    DashboardDiamond(palette: palette, size: 7)
-                                    Text(AccountTerms.bankedBeforeRunOut(banked, now: now))
-                                }
-                                .font(scaledFont(12)).foregroundStyle(palette.secondary)
-                            }
-                        }
-                        .monospacedDigit()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(compact ? 14 : 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.card))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.bad.opacity(0.35), lineWidth: 1))
-        }
-    }
-
     // MARK: Table
 
     private enum Column {
@@ -276,20 +222,23 @@ public struct AccountDashboardPanel: View {
     }
 
     private func groupHeader(_ total: AccountProviderTotal) -> some View {
-        let summary = AccountTerms.providerSummary(total, now: now)
+        let summary = AccountTerms.coverageOutlook(overview.paceForecast(provider: total.provider), now: now)
         let layout = compactAccounts ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 14))
         return layout {
             Text(total.provider.accountDisplayName).font(scaledFont(14, weight: .semibold))
                 .foregroundStyle(palette.provider(total.provider))
                 .frame(width: compactAccounts ? nil : Column.accountMinimum, alignment: .leading)
-            (Text(summary.facts + " · ") + Text(summary.outlook).foregroundStyle(palette.color(AccountAlarm.providerOutlookToken)))
-                .font(scaledFont(12)).monospacedDigit().foregroundStyle(palette.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(summary.line).foregroundStyle(palette.color(summary.tone))
+                if let banked = summary.banked { Text(banked).foregroundStyle(palette.secondary) }
+            }
+            .font(scaledFont(12)).monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
             if !compactAccounts { Spacer(minLength: 0) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(total.accessibilityText(now: now))
+        .accessibilityLabel([total.provider.accountDisplayName, summary.line, summary.banked].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func row(_ account: AccountOverview.Account) -> some View {

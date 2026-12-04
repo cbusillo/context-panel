@@ -43,8 +43,12 @@ standing product rules.
 - Clicking the widget should open the app to the most relevant provider/account
   detail.
 - Prefer plain language over status jargon. In the account layout, say when an
-  account runs out or how much it has to spare at its reset, and keep red for
-  an account that runs out before its reset. Account state words come from
+  account runs out or how much it has to spare at its reset. Keep its run-out
+  date red on its row. Provider groups show how long coverage lasts at the
+  measured pace and how much quota refills unused. The headline and widget name
+  a provider that runs out before its next refill. Keep that provider red even
+  when another provider has spare capacity. Show any extension from applying
+  banked resets separately. Account state words come from
   `Sources/ContextPanelCore/AccountOverviewText.swift` (for example Available,
   Close to limit, Saved, Paused, Not updating, Unknown).
 

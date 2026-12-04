@@ -216,7 +216,6 @@ func horizonUsesTheReportedShortWindowWhenThereIsNoWeek(burn: Double?) throws {
 @Test func horizonHeadlineCountsOnlyCurrentAccountsAsFine() {
     let fine = totalsOverview([("a", .openAI, 10, 50, 0.1, 0), ("b", .anthropic, 10, 50, 0.1, 0)])
     #expect(AccountTerms.headline(fine.headline(now: totalsNow)).lead == "All 2 accounts last to their reset.")
-    #expect(AccountTerms.compactHeadline(fine.headline(now: totalsNow)).lead == "All 2 last to reset.")
     // A reading 10 hours old is saved, not fine, and gets no projection.
     let saved = totalsOverview([("a", .openAI, 90, 100, 1.0, 0), ("b", .openAI, 10, 50, 0.1, 10)])
     let headline = saved.headline(now: totalsNow)
@@ -250,7 +249,6 @@ func horizonUsesTheReportedShortWindowWhenThereIsNoWeek(burn: Double?) throws {
     let sentence = AccountTerms.headline(overview.headline(now: totalsNow))
     #expect(sentence.lead == "1 of 2 accounts last to their reset.")
     #expect(sentence.rest == "1 measuring.")
-    #expect(AccountTerms.compactHeadline(overview.headline(now: totalsNow)).lead == "1 of 2 last to reset.")
 }
 
 @Test func horizonCountsAnEmptyWeekAsRunningOutNow() throws {
@@ -275,32 +273,6 @@ func horizonUsesTheReportedShortWindowWhenThereIsNoWeek(burn: Double?) throws {
     #expect(headline.lastingCount == 0 && headline.measuringCount == 1)
     #expect(AccountTerms.headline(headline).lead != "Your account lasts to its reset.")
     #expect(AccountTerms.outcome(account, account.horizon(now: totalsNow), now: totalsNow).title == AccountTerms.resetUnknown)
-}
-
-// Horizon polish (#722 owner decision 2026-10-02): one alarm, provider-scoped widget warning, plain words.
-
-@Test func horizonKeepsRowsAndProviderLinesCalmSoTheCalloutIsTheOneAlarm() throws {
-    let overview = totalsOverview([("a", .openAI, 80, 100, 1.0, 0), ("b", .openAI, 40, 50, 0.1, 0)])
-    let short = try #require(overview.runningShort(now: totalsNow).first)
-    #expect(AccountAlarm.outcomeToken(short.account, short.horizon) == .primary)
-    #expect(AccountAlarm.providerOutlookToken != AccountAlarm.token)
-    for account in overview.accounts {
-        #expect(AccountAlarm.outcomeToken(account, account.horizon(now: totalsNow)) != AccountAlarm.token)
-    }
-    // On the account's page the window fact is red only when the week's outcome is not already the alarm.
-    #expect(!AccountAlarm.windowRunOutIsAlarm(short.horizon))
-    let lasting = try #require(overview.accounts.first { !$0.horizon(now: totalsNow).runsOutBeforeReset })
-    #expect(AccountAlarm.windowRunOutIsAlarm(lasting.horizon(now: totalsNow)))
-}
-
-@Test func widgetCardSaysOtherRunOutsApartFromTheShownAccount() throws {
-    let total = try #require(totalsOverview([("a", .openAI, 80, 100, 1.0, 0), ("b", .openAI, 40, 50, 0.1, 0)])
-        .providerTotals(now: totalsNow).first)
-    #expect(AccountTerms.othersRunOut(total, shownRunsOut: false) == "1 other runs out")
-    #expect(AccountTerms.othersRunOut(total, shownRunsOut: true) == nil)
-    let two = try #require(totalsOverview([("a", .openAI, 80, 100, 1.0, 0), ("b", .openAI, 85, 100, 1.0, 0), ("c", .openAI, 10, 50, 0.1, 0)])
-        .providerTotals(now: totalsNow).first)
-    #expect(AccountTerms.othersRunOut(two, shownRunsOut: false) == "2 others run out")
 }
 
 @Test func burnIsSaidInPlainWordsPerDay() throws {

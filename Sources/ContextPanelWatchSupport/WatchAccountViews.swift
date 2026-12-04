@@ -8,25 +8,21 @@ import SwiftUI
 // colours come from `AccountPresentation` and `AccountPace` in ContextPanelCore. Lives in WatchSupport
 // so the watch targets and the macOS renderer compile the same views.
 
-/// The compact headline: "2 run out before reset." in red when anything runs short, then the rest.
+/// The compact provider coverage headline.
 public struct WatchAccountHeadline: View {
     @ScaledMetric(relativeTo: .headline) private var textSize = 14.0
     let overview: AccountOverview
-    let now: Date
 
-    public init(overview: AccountOverview, now: Date) {
+    public init(overview: AccountOverview) {
         self.overview = overview
-        self.now = now
     }
 
     public var body: some View {
-        let headline = overview.headline(now: now)
-        let text = AccountTerms.compactHeadline(headline)
-        (Text(text.lead).foregroundColor(WatchTokens.color(headline.shortCount > 0 ? AccountAlarm.token : .primary))
-            + Text(text.rest.isEmpty ? "" : " " + text.rest).foregroundColor(WatchTokens.color(.secondary)))
+        Text(overview.providerHeadline(compact: true))
+            .foregroundStyle(WatchTokens.color(overview.providersRunningShort.isEmpty ? .primary : .critical))
             .font(.system(size: textSize, weight: .semibold))
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel([text.lead, text.rest].filter { !$0.isEmpty }.joined(separator: " "))
+            .accessibilityLabel(overview.providerHeadline())
     }
 }
 
@@ -162,12 +158,12 @@ public struct WatchAccountRectangularFace: View {
         if let presentation = WatchAccountComplicationPresentation(overview: overview, now: now) {
             let account = presentation.account
             let horizon = presentation.horizon
-            let headline = overview.headline(now: now)
+            let headline = overview.providerHeadline(compact: true)
             let provider = account.metadata.provider
             VStack(alignment: .leading, spacing: 2) {
-                Text(AccountTerms.compactHeadline(headline).lead)
+                Text(headline)
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
-                    .foregroundStyle(WatchTokens.color(headline.shortCount > 0 ? AccountAlarm.token : .primary))
+                    .foregroundStyle(WatchTokens.color(overview.providersRunningShort.isEmpty ? .primary : .critical))
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(provider.accountDisplayName).font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(WatchTokens.color(provider.colorToken))
@@ -183,7 +179,7 @@ public struct WatchAccountRectangularFace: View {
                     .foregroundStyle(WatchTokens.color(AccountAlarm.outcomeToken(account, horizon)))
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AccountTerms.compactHeadline(headline).lead + " "
+            .accessibilityLabel(overview.providerHeadline() + " "
                 + presentation.accessibilityText)
         } else {
             Text(AccountTerms.addFirstAccount).font(.system(size: 12))

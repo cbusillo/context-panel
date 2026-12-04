@@ -3184,7 +3184,9 @@ struct AccountsSidebar: View {
                     let summaries = snapshot.mainLimitSummaries.filter { $0.provider == provider }
                     let providerTotal = totals.first(where: { $0.provider == provider })
                     let providerResetCredits = overview.bankedResetHolders(provider: provider)
-                    let spokenHeader = providerAccessibilityLabel(provider: provider, total: providerTotal, resetCredits: providerResetCredits)
+                    let coverage = AccountTerms.coverageOutlook(overview.paceForecast(provider: provider), now: presentationDate)
+                    let spokenHeader = providerAccessibilityLabel(provider: provider, total: providerTotal, coverage: coverage.line,
+                                                                   resetCredits: providerResetCredits)
                     if !accounts.isEmpty || shouldShowProviderNavigation(provider: provider, summaries: summaries, reports: reports) {
                         Button { selection = .provider(provider) } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -3246,8 +3248,9 @@ struct AccountsSidebar: View {
         }
     }
 
-    private func providerAccessibilityLabel(provider: Provider, total: AccountProviderTotal?, resetCredits: AccountOverview.BankedResetHolders?) -> String {
-        var parts = [total?.accessibilityText(now: presentationDate) ?? provider.accountDisplayName + ", " + AccountTerms.unknown]
+    private func providerAccessibilityLabel(provider: Provider, total: AccountProviderTotal?, coverage: String,
+                                            resetCredits: AccountOverview.BankedResetHolders?) -> String {
+        var parts = [provider.accountDisplayName, total.map(AccountTerms.sidebarRemaining) ?? AccountTerms.unknown, coverage]
         if let resetCredits { parts.append(resetCreditAccessibilityText(resetCredits)) }
         return parts.joined(separator: ", ")
     }
@@ -4209,6 +4212,7 @@ struct ProviderDashboard: View {
 
     @ViewBuilder private func content(at now: Date) -> some View {
         let overview = model.accountOverview(at: now).filtered(to: provider)
+        let forecast = overview.paceForecast(provider: provider)
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 22) {
                 AccountDashboardPanel(
@@ -4225,10 +4229,11 @@ struct ProviderDashboard: View {
                 )
                 providerHistoryLinks
                 unusedCapacitySection(
-                    atPace: overview.paceForecast(provider: provider).flatMap { forecast in
+                    atPace: forecast.flatMap { forecast in
                         model.storedSnapshot.map { ProviderUnusedAtPace(forecast: forecast, stored: $0,
                             enteredCreditExpiry: model.enteredUsageCreditExpiries[provider]) }
                     },
+                    expiryNeedsMoreWork: forecast?.expiryNeedsMoreWork == true,
                     weekly: model.storedSnapshot?.unusedCapacity.flatMap { stored in
                         stored.isSameWeek(as: now) ? stored.providers.first { $0.provider == provider } : nil
                     })
@@ -4248,8 +4253,9 @@ struct ProviderDashboard: View {
     }
 
     @ViewBuilder
-    private func unusedCapacitySection(atPace: ProviderUnusedAtPace?, weekly: ProviderUnusedCapacity?) -> some View {
-        let lines = [atPace?.line, atPace?.usageCreditsLine, weekly?.lastWeekLine, weekly?.thisWeekLine].compactMap { $0 }
+    private func unusedCapacitySection(atPace: ProviderUnusedAtPace?, expiryNeedsMoreWork: Bool, weekly: ProviderUnusedCapacity?) -> some View {
+        let expiry = expiryNeedsMoreWork ? ProviderUnusedAtPace.expiryNeedsMoreWorkLine : nil
+        let lines = [expiry, atPace?.usageCreditsLine, weekly?.lastWeekLine, weekly?.thisWeekLine].compactMap { $0 }
         if !lines.isEmpty { VStack(alignment: .leading, spacing: 6) {
             SectionHeader(title: "Unused capacity")
             ForEach(lines, id: \.self) { line in

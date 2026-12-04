@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 /// Account widgets in the Horizon design: one plain sentence first, a "use next" account per provider,
-/// and each account's weekly window as one shape draining toward its reset. Hatched red is the only red.
+/// and each account's weekly window as one shape draining toward its reset.
 struct AccountGlanceWidget: View {
     @Environment(\.cpwThemeVariant) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -64,7 +64,7 @@ struct AccountGlanceWidget: View {
                             palette: palette)
     }
 
-    /// Calm outcome words: the headline's lead is a widget's one alarm (`AccountAlarm`).
+    /// The account's own outcome beside its horizon.
     private func outcomeColor(_ account: AccountOverview.Account, _ horizon: AccountHorizon) -> Color {
         palette.color(AccountAlarm.outcomeToken(account, horizon))
     }
@@ -79,9 +79,7 @@ struct AccountGlanceWidget: View {
         if !overview.accounts.isEmpty, overview.accounts.allSatisfy({ $0.state == .refreshing }) {
             return (AccountCapacityState.refreshing.displayText, "", false)
         }
-        let headline = overview.headline(now: now)
-        let words = AccountTerms.compactHeadline(headline)
-        return (words.lead, words.rest, headline.shortCount > 0)
+        return (overview.providerHeadline(compact: true), "", !overview.providersRunningShort.isEmpty)
     }
 
     private func observationText(_ overview: AccountOverview, rows: [AccountOverview.Account]? = nil) -> String {
@@ -132,7 +130,8 @@ struct AccountGlanceWidget: View {
             }
             .accessibilityElement(children: .ignore)
             .padding(.bottom, 5)
-            .accessibilityLabel([headline.lead, headline.rest, overview.widgetShowsOnlySavedUsage ? observationText(overview, rows: shown) : ""]
+            .accessibilityLabel([headline.short ? overview.providerHeadline() : headline.lead, headline.rest,
+                                 overview.widgetShowsOnlySavedUsage ? observationText(overview, rows: shown) : ""]
                 .filter { !$0.isEmpty }.joined(separator: " "))
             if picks.isEmpty {
                 Text(AccountTerms.noEligibleAccount).font(.system(size: 11, weight: .medium))
@@ -175,7 +174,8 @@ struct AccountGlanceWidget: View {
             if roomy {
                 horizonView(account, horizon, in: overview).frame(height: 9).padding(.top, 2)
                 if isNext || !overview.widgetShowsOnlySavedUsage {
-                    Text(isNext ? AccountTerms.outcomeShort(account, horizon, now: now) : AccountTerms.accountTiming(account, now: now))
+                    Text(isNext || horizon.runsOutBeforeReset ? AccountTerms.outcomeShort(account, horizon, now: now)
+                         : AccountTerms.accountTiming(account, now: now))
                         .font(.system(size: AccountTextSize.glanceMinimum))
                         .foregroundStyle(outcomeColor(account, horizon)).lineLimit(1)
                 }
@@ -192,10 +192,9 @@ struct AccountGlanceWidget: View {
     // MARK: Medium
 
     /// A calm "use next" card per provider, tinted with its hue: name, the account, its week left, its horizon and
-    /// that account's own outcome; when other accounts of the provider run out, a calm "1 other runs out" under it.
+    /// that account's own outcome.
     private func medium(_ overview: AccountOverview) -> some View {
         let picks = overview.widgetPicks
-        let totals = overview.providerTotals(now: now)
         return VStack(alignment: .leading, spacing: 6) {
             let headline = headline(overview)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -206,11 +205,11 @@ struct AccountGlanceWidget: View {
                     .font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([AccountTerms.widgetTitle, headline.lead, headline.rest].filter { !$0.isEmpty }.joined(separator: " "))
+            .accessibilityLabel([AccountTerms.widgetTitle, headline.short ? overview.providerHeadline() : headline.lead, headline.rest]
+                .filter { !$0.isEmpty }.joined(separator: " "))
             HStack(alignment: .top, spacing: 6) {
                 ForEach(picks, id: \.provider) { pick in
-                    let card = mediumCard(pick.provider, account: pick.account,
-                                          total: totals.first { $0.provider == pick.provider }, overview: overview,
+                    let card = mediumCard(pick.provider, account: pick.account, overview: overview,
                                           isNext: pick.isRecommendation)
                     CPWNavigationLink(destination: pick.account.map { links.account(pick.provider, id: $0.id) } ?? links.overview) { card }
                         .buttonStyle(.plain)
@@ -220,18 +219,16 @@ struct AccountGlanceWidget: View {
         }
     }
 
-    private func mediumCard(_ provider: Provider, account: AccountOverview.Account?, total: AccountProviderTotal?,
+    private func mediumCard(_ provider: Provider, account: AccountOverview.Account?,
                             overview: AccountOverview, isNext: Bool) -> some View {
         let horizon = account?.horizon(now: now)
-        // The shown account's own outcome; the provider's other run-outs are said apart from it, so a card
-        // never reads as its account being in trouble. The header's lead is the widget's one alarm.
-        let own: String? = if let account, let horizon {
-            horizon.isCurrent ? AccountTerms.outcomeShort(account, horizon, now: now) : AccountTerms.accountTiming(account, now: now)
-        } else {
-            total.map { AccountTerms.providerSummary($0, now: now).outlook }
+        let forecast = snapshot.state == .stale || overview.widgetShowsOnlySavedUsage ? nil : overview.paceForecast(provider: provider)
+        let coverage = AccountTerms.coverageOutlook(forecast, now: now)
+        let own = account.flatMap { account in
+            horizon.map {
+                $0.isCurrent ? AccountTerms.outcomeShort(account, $0, now: now) : AccountTerms.accountTiming(account, now: now)
+            }
         }
-        // Only beside a shown account: with none, the provider outlook above already says it.
-        let others = account == nil ? nil : total.flatMap { AccountTerms.othersRunOut($0, shownRunsOut: horizon?.runsOutBeforeReset == true) }
         return VStack(alignment: .leading, spacing: 0) {
             Text(provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(palette.provider(provider)).lineLimit(1)
@@ -247,15 +244,15 @@ struct AccountGlanceWidget: View {
             } else {
                 Text(AccountTerms.noEligibleAccount).font(.system(size: 10)).foregroundStyle(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                if forecast?.coverage != nil {
+                    Text(coverage.compact).font(.system(size: AccountTextSize.glanceMinimum))
+                        .foregroundStyle(palette.color(coverage.tone)).lineLimit(2)
+                }
             }
             if let own {
                 Text(own).font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
                     .foregroundStyle(account.map { outcomeColor($0, horizon ?? $0.horizon(now: now)) } ?? palette.secondary)
                     .lineLimit(1).minimumScaleFactor(0.9).padding(.top, 3)
-            }
-            if let others {
-                Text(others).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.9)
             }
             Spacer(minLength: 0)
         }
@@ -265,9 +262,8 @@ struct AccountGlanceWidget: View {
             .fill(renderingMode == .fullColor ? palette.color(provider.surfaceToken) : .clear))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([account.map { $0.glanceAccessibilityText(now: now, isNext: isNext) }
-                                ?? provider.accountDisplayName + ", " + AccountTerms.noEligibleAccount,
-                             total.map { $0.accessibilityText(now: now) }].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel(account.map { $0.glanceAccessibilityText(now: now, isNext: isNext) }
+                            ?? [provider.accountDisplayName, AccountTerms.noEligibleAccount, coverage.line].joined(separator: ", "))
         .cpwNavigationHint(account == nil ? "Opens Context Panel" : "Opens this account")
     }
 
@@ -288,6 +284,8 @@ struct AccountGlanceWidget: View {
                 + Text(headline.rest.isEmpty ? "" : " " + headline.rest).foregroundStyle(palette.secondary))
                 .font(.system(size: 13.5, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.bottom, 5)
+                .accessibilityLabel(headline.short ? overview.providerHeadline() : [headline.lead, headline.rest]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(totals) { total in
                     let members = rows.filter { $0.metadata.provider == total.provider }
@@ -300,15 +298,17 @@ struct AccountGlanceWidget: View {
     }
 
     private func largeGroup(_ total: AccountProviderTotal, members: [AccountOverview.Account], overview: AccountOverview) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        let forecast = snapshot.state == .stale || overview.widgetShowsOnlySavedUsage ? nil : overview.paceForecast(provider: total.provider)
+        let summary = AccountTerms.coverageOutlook(forecast, now: now)
+        return VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(total.provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(palette.provider(total.provider))
                 Spacer(minLength: 2)
-                Text(groupFacts(total)).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.secondary).lineLimit(1)
+                Text(summary.compact).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.color(summary.tone)).lineLimit(1)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(total.accessibilityText(now: now))
+            .accessibilityLabel([total.provider.accountDisplayName, summary.line, summary.banked].compactMap { $0 }.joined(separator: ", "))
             ForEach(members) { account in
                 CPWNavigationLink(destination: links.account(account.metadata.provider, id: account.id)) {
                     largeRow(account, overview: overview)
@@ -319,15 +319,6 @@ struct AccountGlanceWidget: View {
         .padding(.horizontal, 7).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(renderingMode == .fullColor ? palette.provider(total.provider).opacity(palette.dark ? 0.10 : 0.07) : .clear))
-    }
-
-    /// "3 accounts · 59% left on average"; burn and pace are carried by the shapes instead.
-    private func groupFacts(_ total: AccountProviderTotal) -> String {
-        var facts = [AccountTerms.accountCount(total)]
-        if total.isCombined, let long = total.longRemaining {
-            facts.append(AccountNumbers.percentWithSign(long) + " " + AccountTerms.leftOnAverage)
-        }
-        return facts.joined(separator: " · ")
     }
 
     private func largeRow(_ account: AccountOverview.Account, overview: AccountOverview) -> some View {

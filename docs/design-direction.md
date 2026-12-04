@@ -1,6 +1,6 @@
 # Design Direction
 
-Last updated: 2026-10-11.
+Last updated: 2026-12-03.
 
 ## Current Direction: Horizon
 
@@ -11,15 +11,21 @@ which carried the #737 refinement and the #741 Horizon build, and #742. The full
 record, including which earlier facts moved where, is
 [the Horizon record at 2a03444](https://github.com/cbusillo/context-panel/blob/2a034446470ab8e9d8200575f7e3a2793849f80f/docs/evidence/722-horizon/README.md).
 
-Horizon makes the account the unit on every surface. It is the default account
-layout on the Mac app, widgets, iPhone, iPad, Vision Pro, Watch, and Apple
-TV. Words, numbers, dates, and colours come from the shared files
-`Sources/ContextPanelCore/AccountPresentation.swift` and `AccountPace.swift`,
-so every surface draws the same picture at a different size.
+Horizon shows provider coverage above account rows. It is the default layout
+on the Mac app, widgets, iPhone, iPad, Vision Pro, Watch, and Apple TV. Shared
+wording and account charts live in `Sources/ContextPanelCore`.
 
-- **One sentence first.** Each surface leads with the shared headline, such as
-  "2 accounts run out before they reset. The other 4 are fine." Only current
-  readings with observed burn count as fine.
+- **One sentence first.** The headline names a provider projected to run out
+  before its next refill, such as "Claude runs out early." Other providers'
+  spare capacity does not cover Claude. Coverage stays unknown when the reading
+  or pace is missing.
+- **Coverage per provider.** Show how long quota lasts at the measured pace
+  through staggered refills, and how many quota points refill unused. The
+  outlook checks up to four weeks, and says "at least" if they are all covered.
+  An untouched OpenAI account starts its weekly clock with its first use.
+  Exclude five-hour windows. Show how applying banked resets could extend
+  coverage on its own line. Google keeps its last event-driven quota and assumes
+  a refill after a reported reset passes.
 - **A horizon per account.** Each account follows the long window that runs out
   first before its reset, otherwise the weekly window with the least projected
   spare at its own reset. Model-specific weekly windows take part in that
@@ -28,8 +34,9 @@ so every surface draws the same picture at a different size.
   share left now, the observed burn, the run-out time when that comes before
   the reset, and the share to spare at the reset. If the provider reports only
   a short window, the horizon follows that window without inventing a weekly allowance.
-- **Red means one thing:** an account runs out before its reset. It is written
-  in red in one place per surface; rows and cards say the same fact calmly.
+- **Red marks a run-out.** An account's own date is red when it runs out before
+  its reset. A provider's coverage is red if it goes dry before its next
+  refill, green if it reaches the refill, and neutral when coverage is unknown.
 - **Provider identity** is the provider's name in its own hue (teal OpenAI,
   ochre Claude, violet Google), and each "Use next" card is a calm tint of that
   hue. Text and hues meet 4.5:1 contrast in light and dark, which a test
@@ -135,7 +142,7 @@ Allow those status labels to wrap rather than truncate at larger text sizes.
 Keep settled-state freshness visually compact while preserving the full elapsed
 duration for accessibility output.
 
-The Horizon Watch app puts sync health and the account sentence before its
+The Horizon Watch app puts sync health and the provider headline before its
 account rows; pooled pace detail follows the accounts. Account names, outcomes,
 and reset or Saved timestamps wrap, and type scales with the system text size.
 Capacity stays prominent and explicitly says which window is left. The existing

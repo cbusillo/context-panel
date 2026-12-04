@@ -63,6 +63,7 @@ public struct ProviderUnusedCapacity: Codable, Equatable, Sendable {
 /// What will refill unused at the current pace (#1080), worded from the one pace forecast (#1079),
 /// with the provider's usage credits beside it. Aimed at the Supervisor: unused points mean add work.
 public struct ProviderUnusedAtPace: Codable, Equatable, Sendable {
+    public static let expiryNeedsMoreWorkLine = "Expiring resets or credits need more real work before their deadlines."
     /// The forecast's heavy call: every point is used before it refills.
     public let runsOutBeforeRefill: Bool
     /// The forecast's points that refill unused at the measured pace, summed over the provider's accounts.
@@ -106,7 +107,7 @@ public struct ProviderUnusedAtPace: Codable, Equatable, Sendable {
         } else {
             "\(name): \(amount) will refill unused \(allocation). Add work."
         }
-        line = outlook + (forecast.expiryNeedsMoreWork ? " Expiring resets or credits need more real work before their deadlines." : "")
+        line = outlook + (forecast.expiryNeedsMoreWork ? " " + Self.expiryNeedsMoreWorkLine : "")
         let credits = UnusedCapacityHistory.creditsLeft(provider: provider, reading: stored, resolve: resolve)
         let weekly = ProviderRefillDetector.mainLimits(provider: provider, reading: stored)
         let spending = Set(stored.reports.compactMap { report -> String? in

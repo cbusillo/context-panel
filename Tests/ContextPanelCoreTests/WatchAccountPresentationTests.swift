@@ -80,12 +80,15 @@ private func watchAccountOverview(
 
 @Test func watchGalleryExercisesAccountViewsWithTheExistingSyntheticData() throws {
     let adapter = WatchValidationFixtureAdapter()
-    let healthy = adapter.appContext(state: .denseAccounts)
-    let metadata = try #require(healthy.snapshot.accountDisplayMetadata)
+    let dense = adapter.appContext(state: .denseAccounts)
+    let metadata = try #require(dense.snapshot.accountDisplayMetadata)
     #expect(metadata.count > 1)
-    let overview = healthy.snapshot.accountOverview(now: healthy.presentationDate)
+    let overview = dense.snapshot.accountOverview(now: dense.presentationDate)
     #expect(overview.accounts.map(\.metadata) == metadata)
     #expect(overview.accounts.allSatisfy { !$0.windows.isEmpty })
+    #expect(overview.providersRunningShort == [.anthropic])
+    let baseline = adapter.appContext(state: .healthy)
+    #expect(baseline.snapshot.accountOverview(now: baseline.presentationDate).providersRunningShort.isEmpty)
     let stale = adapter.appContext(state: .stale)
     let saved = stale.snapshot.accountOverview(now: stale.presentationDate)
     #expect(!saved.accounts.isEmpty)
