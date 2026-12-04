@@ -187,7 +187,8 @@ public struct WatchValidationFixtureAdapter: Sendable {
                 presentationDate: presentationDate
             )
         }
-        return context(snapshot: accountSnapshot(snapshot, now: presentationDate), presentationDate: presentationDate)
+        return context(snapshot: accountSnapshot(snapshot, now: presentationDate, showsProviderRunOut: state == .denseAccounts),
+                       presentationDate: presentationDate)
     }
 
     public func complicationContext(
@@ -209,9 +210,16 @@ public struct WatchValidationFixtureAdapter: Sendable {
 
     /// Watch previews exercise the account path with the existing synthetic fixture identities.
     /// The catalog stays unchanged; older publishers without metadata still have a live fallback.
-    private func accountSnapshot(_ snapshot: WidgetSnapshot, now: Date) -> WidgetSnapshot {
+    private func accountSnapshot(_ snapshot: WidgetSnapshot, now: Date, showsProviderRunOut: Bool = false) -> WidgetSnapshot {
         let accounts = snapshot.accountOverview(now: now).accounts
         guard !accounts.isEmpty, !snapshot.limits.isEmpty else { return snapshot }
+        var accountBurnRates = snapshot.accountBurnRates ?? [:]
+        if showsProviderRunOut, let weekly = snapshot.limits.first(where: {
+            $0.provider == .anthropic && $0.windowLabel == MainLimitWindow.weekly.displayName
+        }) {
+            accountBurnRates[weekly.accountID, default: [:]][weekly.id] = ObservedBurnRate(
+                limitID: weekly.id, unitsPerHour: 2, observedDurationHours: 12, sampleCount: 4)
+        }
         return WidgetSnapshot(
             state: snapshot.state, generatedAt: snapshot.generatedAt,
             limits: snapshot.limits, reports: snapshot.reports,
@@ -223,7 +231,7 @@ public struct WatchValidationFixtureAdapter: Sendable {
             refreshAttentionSummary: snapshot.refreshAttentionSummary,
             syncErrorMessage: snapshot.syncErrorMessage,
             accountDisplayMetadata: accounts.map(\.metadata),
-            accountBurnRates: snapshot.accountBurnRates
+            accountBurnRates: accountBurnRates
         )
     }
 
