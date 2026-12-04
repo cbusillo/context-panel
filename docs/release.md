@@ -50,32 +50,24 @@ issues are created once all three succeeded. The issue records **App Store submi
 exact uploaded identity, channel results, run link, and the `Submit App Store
 Review` workflow command with `dry_run=true`. Failure to record it fails Ship's
 summary job. Retries reuse the same platform/version/build/source record.
-The submission gate reads this record's source commit and upload time;
-recording a pending issue grants no submission authority. The record stays
-open until the exact build is verified live. Submission, rejection, and
-approval updates belong on the same issue. A real `Submit App Store Review` run
-(not a dry run, cancel or prepare-only run) marks the matching record as
-submitted. A build uploaded outside Ship has no record, so the check cannot
-watch it: the run warns, and the check keeps its previous target for that
-platform. A record whose build is replaced as the candidate never goes live:
-close it as not planned, with a link to the replacing record.
+The submission gate reads the record's source commit and upload time. Actual
+App Store review submission marks the matching record and closes open records
+for strictly older, never-submitted versions on that platform as **not planned**,
+with a link to the submitted record. A submission without a matching Ship record
+warns and keeps the previous target. Submission, rejection, and approval updates
+belong on the same issue.
 
 When Ship's optional `release_issue` input names the release's open plan issue,
 each record Ship creates becomes a native sub-issue of it. Retries keep the
 existing link, and a record that already belongs to another release fails the
 summary job rather than moving.
 
-`App Store Release Status` runs every six hours and can also be dispatched
-manually. `scripts/app-store-release-status.py check --lag-hours 48` reads the
-public US storefront separately for each platform and compares its numeric
-marketing version with that platform's newest build submitted for review.
-Before any build on a platform is submitted, it uses the newest upload, so a
-release that stalls before submission still alerts; a TestFlight-only build
-uploaded after a submission raises no alert. It also
-uses the latest sealed GitHub Mac publication as a baseline, including releases
-predating these records; that baseline explicitly leaves upload and TestFlight
-state unknown. Other platforms are tracked when selected for a successful Ship
-upload, never inferred from a Mac release.
+`App Store Release Status` runs every six hours or on dispatch.
+`scripts/app-store-release-status.py check --lag-hours 48` compares each public
+US storefront's marketing version with the newest submitted build for that
+platform, using the newest upload before the first submission. The latest sealed
+GitHub Mac publication can supply the Mac baseline, with upload and TestFlight
+state unknown. Other platforms need their own Ship upload records.
 
 After 48 hours from the submission (from the upload for a build not yet
 submitted, or GitHub publication for the legacy Mac baseline), lag produces an alert comment on that durable issue and a failing
@@ -99,24 +91,14 @@ version, a submission made without a Ship record (which marks every existing
 record of that platform and version), an unreadable page, or a record never
 submitted cannot prove that build live.
 
-Separately, the check reconciles every platform record, including older records
-that are no longer alert targets. A strictly newer public version on the same
-platform closes an open record as **not planned**, with a comment naming the
-newer version. This is supersession, not proof that the old build went live;
-it also covers skipped TestFlight uploads and withdrawn submissions. Equality,
-an older public version, and unknown public evidence never qualify as
-supersession. A newer upload or submission alone does not qualify either.
+The check also closes open records when a strictly newer version is public on
+the same platform. It marks them **not planned** and names the public version.
+Previously submitted builds close only through these public-version rules.
 
-After each run, the check reads the native parents of all platform records. It
-closes a release parent once every sub-issue is closed, all four platforms have
-records, and this run verifies every platform record either live with the
-single-build proof above or superseded by a newer public version. Hand closure
-alone cannot complete a release, and moving the alert targets to a new release
-does not strand the old parent. The summary names each record's outcome without
-claiming superseded builds were released. A parent with the `plan` label moves
-to `plan:done`. Closing
-may lag Apple's release by up to six hours. The check does not submit,
-approve, release, or change App Store Connect.
+Both submission and the public check close a release parent when every sub-issue
+is closed and records cover all four platforms. Each platform record needs
+public proof or a workflow comment documenting how it closed. The summary lists
+the outcome for each record. A parent with the `plan` label moves to `plan:done`.
 
 ## Release cadence
 

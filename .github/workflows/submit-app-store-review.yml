@@ -90,8 +90,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: submit-app-store-review-${{ inputs.platform }}-${{ inputs.version }}
+  group: submit-app-store-review-${{ inputs.platform }}${{ inputs.dry_run && format('-dry-{0}', inputs.version) || '' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   guard:

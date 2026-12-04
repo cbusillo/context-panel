@@ -60,7 +60,7 @@ class FakeGitHub:
         if path == "issues":
             return {"number": 77, "id": 7700, "html_url": "https://github.com/example/panel/issues/77", **body}
         if path.endswith("/comments"):
-            self.comments.setdefault(path, []).append(body)
+            self.comments.setdefault(path, []).append({**body, "user": {"login": "github-actions[bot]"}})
             return body
         if path.endswith("/sub_issues"):
             return {}
@@ -340,6 +340,65 @@ class StoreReleaseStatusTests(unittest.TestCase):
         self.assertEqual(unrecorded, ["issues/1/comments", "issues/2/comments"])
         self.assertFalse(status.only_submitted_build(client, items, value))
 
+    def test_submission_closes_only_older_never_submitted_records_on_its_platform(self) -> None:
+        client, value = FakeGitHub(), record()
+        submitted = record(version="2.0.8")
+        items = [
+            issue(1, record(version="2.0.9")),
+            issue(2, submitted),
+            issue(3, record(version="2.0.10.0", build="901")),
+            issue(4, record(version="2.0.11")),
+            issue(5, record("IOS", version="2.0.9")),
+            issue(6, value),
+            issue(7, record(version="2.0.7")),
+        ]
+        mark_submitted(client, 2, submitted, hours=10)
+        env = {"INPUT_PLATFORM": value["platform"], "INPUT_VERSION": value["version"],
+               "INPUT_BUILD_NUMBER": value["buildNumber"], "GITHUB_REPOSITORY": client.repository, "GITHUB_RUN_ID": "7"}
+        status.record_submission(client, items, env, NOW)
+        status.record_submission(client, items, env, NOW)
+        self.assertEqual(closes(client), ["issues/1", "issues/7"])
+        for item in (items[0], items[-1]):
+            self.assertEqual(item["state_reason"], "not_planned")
+            comments = client.comments[f"issues/{item['number']}/comments"]
+            self.assertEqual(len(comments), 1)
+            self.assertIn(f"https://github.com/{client.repository}/issues/6", comments[0]["body"])
+
+    def test_submissions_close_parent_after_all_older_platform_records_close(self) -> None:
+        client = FakeGitHub()
+        older = [under_release(issue(number, record(platform, version="2.0.9")))
+                 for number, platform in enumerate(status.PLATFORMS, start=1)]
+        parent = {"number": PARENT, "state": "open", "labels": ["plan", "plan:waiting"]}
+        client.children[f"issues/{PARENT}/sub_issues"] = older
+        newer = [issue(number, record(platform)) for number, platform in enumerate(status.PLATFORMS, start=10)]
+        for index, (item, platform) in enumerate(zip(newer, status.PLATFORMS, strict=True), start=1):
+            value = status.read_marker(status.RECORD, item["body"])
+            env = {"INPUT_PLATFORM": platform, "INPUT_VERSION": value["version"],
+                   "INPUT_BUILD_NUMBER": value["buildNumber"], "GITHUB_REPOSITORY": client.repository,
+                   "GITHUB_RUN_ID": str(item["number"])}
+            status.record_submission(client, [*older, *newer, parent], env, NOW)
+            self.assertEqual(parent["state"], "closed" if index == len(newer) else "open")
+        self.assertEqual(closes(client), [*(f"issues/{item['number']}" for item in older), f"issues/{PARENT}"])
+        self.assertEqual(parent["labels"], ["plan", "plan:done"])
+
+    def test_submission_finishes_parent_with_previous_public_closures(self) -> None:
+        client = FakeGitHub()
+        items = release_records(client)
+        mac = next(item for item in items if status.read_marker(status.RECORD, item["body"])["platform"] == "MAC_OS")
+        client.comments.pop(f"issues/{mac['number']}/comments")
+        parent = {"number": PARENT, "state": "open", "labels": []}
+        client.children[f"issues/{PARENT}/sub_issues"] = items
+        versions = dict.fromkeys(status.PLATFORMS, "2.0.10") | {"MAC_OS": "2.0.9", "TV_OS": "2.0.11"}
+        status.monitor(client, [*items, parent], NOW, 48, lookup=lambda: "42", fetch=store(versions))
+        self.assertEqual(parent["state"], "open")
+        self.assertEqual(len(closes(client)), 3)
+
+        value = record(version="2.0.11")
+        env = {"INPUT_PLATFORM": value["platform"], "INPUT_VERSION": value["version"],
+               "INPUT_BUILD_NUMBER": value["buildNumber"], "GITHUB_REPOSITORY": client.repository, "GITHUB_RUN_ID": "7"}
+        status.record_submission(client, [*items, parent, issue(10, value)], env, NOW)
+        self.assertEqual(closes(client)[-2:], [f"issues/{mac['number']}", f"issues/{PARENT}"])
+        self.assertEqual(parent["state"], "closed")
 
     def test_live_record_with_one_submitted_build_closes_with_proof(self) -> None:
         client, value = FakeGitHub(), record()
@@ -417,7 +476,8 @@ class StoreReleaseStatusTests(unittest.TestCase):
         status.monitor(client, [*items, *newer, parent], NOW, 48, lookup=lambda: "42", fetch=store(versions))
         self.assertEqual(parent["state"], "closed")
         summary = client.comments[f"issues/{PARENT}/comments"][-1]["body"]
-        self.assertIn("2.0.11", summary)
+        self.assertIn("superseded", summary)
+        self.assertIn("live", summary)
         self.assertTrue(all(item["state"] == "open" for item in newer))
 
     def test_parent_reconciliation_resumes_after_every_record_was_superseded(self) -> None:
@@ -522,7 +582,7 @@ class StoreReleaseStatusTests(unittest.TestCase):
                        fetch=store({platform: "2.0.10" for platform in status.PLATFORMS}))
         self.assertEqual(parent["state"], "open")
 
-    def test_superseded_records_do_not_complete_a_release(self) -> None:
+    def test_hand_closed_record_with_lookalike_comment_does_not_complete_a_release(self) -> None:
         client = FakeGitHub()
         items = []
         for number, platform in enumerate(("IOS", "TV_OS", "VISION_OS"), start=1):
@@ -530,6 +590,10 @@ class StoreReleaseStatusTests(unittest.TestCase):
             mark_submitted(client, number, value, hours=5)
             items.append(under_release(issue(number, value)))
         superseded = {**under_release(issue(4, record())), "state": "closed", "state_reason": "not_planned"}
+        heading, _ = status.RECORD_CLOSURES["not_planned"]
+        client.comments["issues/4/comments"] = [
+            {"body": status.closure_heading(record(), heading) + "Superseded manually.", "user": {"login": "maintainer"}}
+        ]
         parent = {"number": PARENT, "state": "open", "body": "Release", "labels": []}
         client.children[f"issues/{PARENT}/sub_issues"] = [*items, superseded]
         status.monitor(client, [*items, superseded, parent], NOW, 48, lookup=lambda: "42",

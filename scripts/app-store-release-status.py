@@ -48,6 +48,7 @@ IDENTITY = ("platform", "version", "buildNumber")
 DEFINITION = "docs/release.md#definition-of-released"
 PLAN_LABEL = "plan"
 PLAN_DONE = "plan:done"
+RECORD_CLOSURES = {"completed": ("Live on the App Store", "live"), "not_planned": ("Superseded", "superseded")}
 
 
 class StatusError(RuntimeError):
@@ -133,8 +134,8 @@ def record_body(repository: str, record: dict) -> str:
         "Next action: after about a day on TestFlight, submit this build. This dry run shows whether "
         "the submission gate passes yet. This record does not authorize submission.\n\n"
         f"```sh\n{next_command(repository, record)}\n```\n\n"
-        "The App Store Release Status check closes this record when its exact build is verified live, "
-        "or as superseded when a newer public version is live on this platform.\n\n"
+        "This record closes when its build goes live, a newer version goes live, "
+        "or review submission of a newer version replaces this never-submitted candidate.\n\n"
         + marker(RECORD, record) + "\n"
     )
 
@@ -378,32 +379,24 @@ def target_records(client: Any, issues: list[dict]) -> dict[str, tuple[dict, dic
 
 
 def record_submission(client: Any, issues: list[dict], env: dict[str, str], now: datetime) -> dict | None:
-    """Mark the Ship record of a build that was just submitted for App Store review.
-
-    A build uploaded outside Ship has no record; the submission already succeeded, so
-    that is reported rather than failed. The check cannot watch that build and keeps
-    its previous target for the platform. Records of the same platform and version are
-    marked, so a live version is never taken as proof that their build is the live one.
-    """
     identity = {"platform": env.get("INPUT_PLATFORM", ""), "version": env.get("INPUT_VERSION", ""),
                 "buildNumber": env.get("INPUT_BUILD_NUMBER", "")}
     if identity["platform"] not in PLATFORMS or not version_guard.VERSION_PATTERN.fullmatch(identity["buildNumber"]):
         raise StatusError("submission is missing its platform/build identity")
     version_guard.version_components(identity["version"])
+    run_url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
     for issue in issues:
         record = read_marker(RECORD, issue.get("body") or "")
         if record is None or any(record.get(key) != identity[key] for key in IDENTITY):
             continue
         if submission(client, issue, record) is None:
-            run_url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
             value = {**identity, "submittedAt": now.isoformat(), "runURL": run_url}
             client.api(f"issues/{issue['number']}/comments", {"body":
                 f"[Submitted for App Store review]({run_url}): {identity['platform']} {identity['version']} "
-                f"({identity['buildNumber']}). The App Store Release Status check now watches this build for this platform. "
-                "Keep this record open until its exact build is verified live or a newer public version supersedes it.\n\n"
-                + marker(SUBMISSION, value)})
+                f"({identity['buildNumber']}).\n\n" + marker(SUBMISSION, value)})
+        close_replaced_records(client, issues, record, issue["number"])
+        reconcile_parents(client, issues, {})
         return issue
-    run_url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
     for issue in issues:
         record = read_marker(RECORD, issue.get("body") or "")
         if (record is not None and record.get("platform") == identity["platform"]
@@ -417,11 +410,6 @@ def record_submission(client: Any, issues: list[dict], env: dict[str, str], now:
 
 
 def only_submitted_build(client: Any, issues: list[dict], target: dict) -> bool:
-    """True when the target is the one record submitted for its platform and version.
-
-    A version can have only one build live, so a live version with one submitted build
-    identifies that build. Any second submission for the version leaves it for a person.
-    """
     submitted = []
     for issue in issues:
         record = read_marker(RECORD, issue.get("body") or "")
@@ -444,21 +432,35 @@ def close_issue(client: Any, issue: dict, body: str, update: dict) -> None:
     issue.update(update)
 
 
+def closure_heading(record: dict, heading: str) -> str:
+    return f"{heading}: {record['platform']} {record['version']} ({record['buildNumber']}).\n\n"
+
+
+def close_record(client: Any, issue: dict, record: dict, reason: str, evidence: str) -> None:
+    heading, _ = RECORD_CLOSURES[reason]
+    close_issue(client, issue, closure_heading(record, heading) + evidence, {"state": "closed", "state_reason": reason})
+
+
+def close_replaced_records(client: Any, issues: list[dict], submitted: dict, submitted_number: int) -> None:
+    url = f"https://github.com/{client.repository}/issues/{submitted_number}"
+    for issue in issues:
+        if issue.get("state") != "open":
+            continue
+        record = read_marker(RECORD, issue.get("body") or "")
+        if (record is None or record.get("platform") != submitted["platform"]
+                or version_guard.compare_versions(record["version"], submitted["version"]) >= 0
+                or submission(client, issue, record) is not None):
+            continue
+        close_record(client, issue, record, "not_planned",
+                     f"[App Store review submission]({url}) replaced this candidate.")
+
+
 def close_live_record(client: Any, issue: dict, record: dict, public_version: str) -> None:
-    body = (f"Live on the App Store: {record['platform']} {record['version']} ({record['buildNumber']}).\n\n"
-        f"The public US App Store page shows {public_version}. Build {record['buildNumber']} is the only build "
+    evidence = (f"The public US App Store page shows {public_version}. Build {record['buildNumber']} is the only build "
         f"submitted for {record['version']} on this platform, and a version can have only one build live, "
         "so the live version is this build. Closed by the App Store Release Status check.\n\n"
         f"[Release definition](https://github.com/{client.repository}/blob/main/{DEFINITION}).")
-    close_issue(client, issue, body, {"state": "closed", "state_reason": "completed"})
-
-
-def close_superseded_record(client: Any, issue: dict, record: dict, public_version: str) -> None:
-    body = (f"Superseded: {record['platform']} {record['version']} ({record['buildNumber']}).\n\n"
-        f"The public US App Store page shows newer version {public_version} on {record['platform']}. "
-        "This closes the pending record without claiming its build went live. "
-        "Closed by the App Store Release Status check.")
-    close_issue(client, issue, body, {"state": "closed", "state_reason": "not_planned"})
+    close_record(client, issue, record, "completed", evidence)
 
 
 def reconcile_records(client: Any, issues: list[dict], versions: dict[str, str | None]) -> dict[int, str]:
@@ -470,8 +472,11 @@ def reconcile_records(client: Any, issues: list[dict], versions: dict[str, str |
         comparison = version_guard.compare_versions(public_version, record["version"])
         if comparison > 0:
             if issue.get("state") == "open":
-                close_superseded_record(client, issue, record, public_version)
-            resolved[issue["number"]] = f"superseded by {public_version}"
+                close_record(client, issue, record, "not_planned",
+                             f"The public US App Store page shows newer version {public_version} on {record['platform']}. "
+                             "This closes the pending record without claiming its build went live. "
+                             "Closed by the App Store Release Status check.")
+            resolved[issue["number"]] = "superseded"
         elif (comparison == 0 and issue.get("state_reason") != "not_planned"
               and only_submitted_build(client, issues, record)):
             if issue.get("state") == "open":
@@ -481,26 +486,45 @@ def reconcile_records(client: Any, issues: list[dict], versions: dict[str, str |
     return resolved
 
 
-def close_finished_release(client: Any, parent: dict, resolved: dict[int, str]) -> bool:
+def recorded_outcome(client: Any, child: dict, record: dict) -> str | None:
+    closure = RECORD_CLOSURES.get(child.get("state_reason") or "")
+    if closure is None:
+        return None
+    heading, outcome = closure
+    prefix = closure_heading(record, heading)
+    if any((comment.get("user") or {}).get("login") == "github-actions[bot]" and (comment.get("body") or "").startswith(prefix)
+           for comment in client.pages(f"issues/{child['number']}/comments")):
+        return outcome
+    return None
+
+
+def close_finished_release(client: Any, parent: dict, resolved: dict[int, str]) -> None:
     children = client.pages(f"issues/{parent['number']}/sub_issues")
-    if not children or any(child.get("state") != "closed" for child in children):
-        return False
+    if any(child.get("state") != "closed" for child in children):
+        return
     records = [(child, record) for child in sorted(children, key=lambda item: item["number"])
                if (record := read_marker(RECORD, child.get("body") or "")) is not None]
-    if (any(child["number"] not in resolved for child, _ in records)
-            or {record["platform"] for _, record in records} != set(PLATFORMS)):
-        return False
-    lines = [f"- {record['platform']}: {record['version']} ({record['buildNumber']}), "
-             f"#{child['number']}: {resolved[child['number']]}" for child, record in records]
-    body = ("Release records reconciled: every platform record is live or superseded.\n\n"
-        + "\n".join(lines) + "\n\n"
-        "Closed by the App Store Release Status check once every platform record closed.")
+    if {record["platform"] for _, record in records} != set(PLATFORMS):
+        return
+    lines = []
+    for child, record in records:
+        outcome = recorded_outcome(client, child, record) or resolved.get(child["number"])
+        if outcome is None:
+            return
+        lines.append(f"- {record['platform']}: {record['version']} ({record['buildNumber']}), #{child['number']}: {outcome}")
+    body = "Release records reconciled.\n\n" + "\n".join(lines)
     names = [label["name"] if isinstance(label, dict) else label for label in parent.get("labels", [])]
     update: dict[str, Any] = {"state": "closed", "state_reason": "completed"}
     if PLAN_LABEL in names:
         update["labels"] = [name for name in names if not name.startswith(f"{PLAN_LABEL}:")] + [PLAN_DONE]
     close_issue(client, parent, body, update)
-    return True
+
+
+def reconcile_parents(client: Any, issues: list[dict], resolved: dict[int, str]) -> None:
+    parents = {parent_number(client, issue) for issue in issues if read_marker(RECORD, issue.get("body") or "") is not None}
+    for issue in issues:
+        if issue["number"] in parents and issue.get("state") == "open":
+            close_finished_release(client, issue, resolved)
 
 
 def monitor(client: Any, issues: list[dict], now: datetime, lag_hours: int,
@@ -551,17 +575,7 @@ def monitor(client: Any, issues: list[dict], now: datetime, lag_hours: int,
                     "no submission or store mutation was performed.\n\n" + marker(OBSERVATION, observation))
             client.api(f"issues/{issue['number']}/comments", {"body": body})
         observations.append(observation)
-    resolved = reconcile_records(client, issues, versions)
-    by_number = {item["number"]: item for item in issues}
-    parents = set()
-    for issue in issues:
-        if read_marker(RECORD, issue.get("body") or "") is not None:
-            number = parent_number(client, issue)
-            if number is not None:
-                parents.add(number)
-    for parent in sorted(parents):
-        if parent in by_number and by_number[parent].get("state") == "open":
-            close_finished_release(client, by_number[parent], resolved)
+    reconcile_parents(client, issues, reconcile_records(client, issues, versions))
     if not latest:
         raise StatusError("no active Ship release targets; public delivery is unknown")
     return observations
