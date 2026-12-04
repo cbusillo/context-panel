@@ -17,7 +17,9 @@ public extension AccountOverview {
         let assessed = providers.filter { paceForecast(provider: $0)?.coverage != nil }
         if assessed.isEmpty { return "Coverage unknown." }
         if assessed.count < providers.count { return compact ? "Some coverage unknown." : "No early run-outs in measured coverage." }
-        return compact ? "Covered to refill." : "Providers are covered to their next refill."
+        let spare = providerRooms(now: rankedAt).filter { $0.state == .spare }.map(\.provider.accountDisplayName)
+        guard !spare.isEmpty else { return compact ? "Covered to refill." : "Providers are covered to their next refill." }
+        return (compact ? "Room on " : "Spare quota on ") + ListFormatter.localizedString(byJoining: spare) + "."
     }
 }
 
@@ -37,8 +39,8 @@ public extension AccountTerms {
         if runway.until <= now { return "Out of quota now" }
         let duration = AccountPaceText.span(runway.until.timeIntervalSince(now))
         if runway.runsOutBeforeRefill { return (compact ? "Out in ~" : "Runs out in ~") + duration }
-        let prefix = compact ? "Covered " : "Covered for "
-        return prefix + (runway.reachesLookahead ? (compact ? "≥" : "at least ") : "~") + duration
+        if runway.reachesLookahead { return compact ? "Doesn't run out" : "Doesn't run out at this pace" }
+        return (compact ? "Covered " : "Covered for ~") + duration
     }
 }
 

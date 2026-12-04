@@ -16,11 +16,19 @@ public struct ProviderPaceForecast: Codable, Equatable, Sendable {
     /// The forecast includes banked capacity conditionally: only the Director can make it available.
     public let requiresBankedReset: Bool
     public let coverage: ProviderCoverage?
+    /// The first refill that arrives with quota still unused at the measured pace.
+    public let roomExpiresAt: Date?
+    /// The provider's soonest natural refill.
+    public let nextRefillAt: Date?
+    /// Plan quota left across the provider's accounts, outside any use-last cushion.
+    public let remainingQuotaPoints: Double?
 
     init?(provider: Provider, plans: [SpendPlan], pace: Double, measured: Bool, complete: Bool, now: Date) {
         guard let refill = plans.map(\.refill).min() else { return nil }
         let hours = max(UseNextRanking.minimumHours, refill.timeIntervalSince(now) / 3_600)
         let quota = plans.reduce(0) { $0 + max(0, $1.remaining - ($1.reserve ?? 0)) }
+        nextRefillAt = refill
+        remainingQuotaPoints = quota
         let banked = plans.reduce(0) { $0 + $1.bankedPoints }
         let credits = plans.reduce(0) { $0 + ($1.creditPoints ?? 0) }
         self.provider = provider
@@ -33,7 +41,9 @@ public struct ProviderPaceForecast: Codable, Equatable, Sendable {
         expiryNeedsMoreWork = minimumExpiryPace > pace || plans.contains { ($0.creditWorkloadMultiplier(now: now) ?? 0) > 1 }
         requiresBankedReset = complete && (plans.allSatisfy { $0.remaining <= 0 } || pace * hours > quota + credits)
         runsOutBeforeRefill = complete && pace * hours > capacityUntilRefillPoints
-        refillsUnused = Self.unused(plans.map { ($0.remaining, max(0, $0.refill.timeIntervalSince(now) / 3_600)) }, pace: pace)
+        let lanes = plans.map { (remaining: $0.remaining, hours: max(0, $0.refill.timeIntervalSince(now) / 3_600)) }
+        refillsUnused = Self.unused(lanes, pace: pace)
+        roomExpiresAt = Self.firstLoss(lanes, pace: pace).map { now.addingTimeInterval($0 * 3_600) }
         let alreadyEmpty = plans.allSatisfy { $0.remaining == 0 && $0.credits == nil }
         let idleGoogle = provider == .google && plans.allSatisfy { $0.row.mainWindow?.usesEventDrivenFreshness == true }
         coverage = complete && (measured || alreadyEmpty || idleGoogle) ? ProviderCoverage(plans: plans, pace: pace, now: now) : nil
@@ -62,14 +72,20 @@ public struct ProviderPaceForecast: Codable, Equatable, Sendable {
     }
 
     static func unused(_ lanes: [(remaining: Double, hours: Double)], pace: Double) -> Double {
+        leftovers(lanes, pace: pace).reduce(0) { $0 + $1.unused }
+    }
+
+    static func firstLoss(_ lanes: [(remaining: Double, hours: Double)], pace: Double) -> Double? {
+        leftovers(lanes, pace: pace).first { $0.unused >= 1 }?.hours
+    }
+
+    private static func leftovers(_ lanes: [(remaining: Double, hours: Double)], pace: Double) -> [(hours: Double, unused: Double)] {
         var clock = 0.0
-        var unused = 0.0
-        for lane in lanes.sorted(by: { $0.hours < $1.hours }) {
+        return lanes.sorted(by: { $0.hours < $1.hours }).map { lane in
             let spent = min(lane.remaining, pace * max(0, lane.hours - clock))
-            unused += lane.remaining - spent
             if pace > 0 { clock += spent / pace }
+            return (lane.hours, lane.remaining - spent)
         }
-        return unused
     }
 }
 

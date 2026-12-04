@@ -862,17 +862,41 @@ private extension UseNextRanking {
     #expect(ranking([agentOnly, ending]).entry(ending)?.reserve == UseNextRanking.useLastFloor)
 }
 
-@Test func providersByRoomPutsSpareQuotaFirstAndRunOutsLast() throws {
-    let roomy = Fixture(name: "roomy", weeklyUsed: 10, resetHours: 100, burn: 0.1)
-    let some = Fixture(name: "some", provider: .google, weeklyUsed: 50, resetHours: 100, burn: 0.2)
+@Test func providerRoomNamesSpareOnPaceAndShortAndOrdersSoonerRoomFirst() throws {
+    let later = Fixture(name: "later", weeklyUsed: 10, resetHours: 100, burn: 0.1)
+    let sooner = Fixture(name: "sooner", provider: .google, weeklyUsed: 50, resetHours: 30, burn: 0.2)
     let short = Fixture(name: "short", provider: .anthropic, weeklyUsed: 90, resetHours: 100, burn: 1)
-    let view = overview([short, some, roomy])
-    let rooms = AgentAccountSnapshot.ProviderRoom.ordered([Provider.anthropic, .google, .openAI].map {
-        AgentAccountSnapshot.ProviderRoom(provider: $0, forecast: view.paceForecast(provider: $0), now: rankNow)
-    })
-    #expect(rooms.map(\.provider) == [.openAI, .google, .anthropic])
-    #expect(rooms.last?.runsOutBeforeRefill == true)
-    #expect(try #require(rooms.first?.refillsUnusedPoints) > (rooms[1].refillsUnusedPoints ?? .infinity))
+    let rooms = overview([short, sooner, later]).providerRooms(now: rankNow)
+    #expect(rooms.map(\.provider) == [.google, .openAI, .anthropic])
+    #expect(rooms.map(\.state) == [.spare, .spare, .short])
+    #expect(rooms.last?.runsOutAt != nil)
+}
+
+// 14 unused of 137 left read as "only 10% left, conserve" to every model tested; it is on pace, not scarce.
+@Test func providerUsingMostOfItsQuotaIsOnPaceNotSpare() throws {
+    let busy = Fixture(name: "busy", provider: .anthropic, weeklyUsed: 30, resetHours: 100, burn: 0.62)
+    let room = try #require(overview([busy]).providerRooms(now: rankNow).first)
+    #expect(room.state == .onPace)
+    #expect(room.line.contains("on pace"))
+}
+
+@Test func providerRoomNeverCountsABankedResetAsRoom() {
+    let used = Fixture(name: "used", provider: .anthropic, weeklyUsed: 100, resetHours: 100, burn: 0, bankedExpiryHours: [20])
+    let room = overview([used]).providerRooms(now: rankNow)[0]
+    #expect(room.state != .spare)
+    #expect(room.bankedResetExpiresAt == rankNow.addingTimeInterval(20 * hour))
+    #expect(room.line.contains("only the Director applies it"))
+}
+
+@Test func quotaNoteSignatureMovesOnlyWithAStateChangeAndItsBriefStandsAlone() throws {
+    let roomy = Fixture(name: "roomy", weeklyUsed: 10, resetHours: 100, burn: 0.1)
+    let drifted = Fixture(name: "roomy", weeklyUsed: 12, resetHours: 99, burn: 0.1)
+    let drained = Fixture(name: "roomy", weeklyUsed: 90, resetHours: 100, burn: 1)
+    let note = overview([roomy]).quotaNote(now: rankNow)
+    #expect(overview([drifted]).quotaNote(now: rankNow).signature == note.signature)
+    #expect(overview([drained]).quotaNote(now: rankNow).signature != note.signature)
+    #expect(note.brief.contains("OpenAI spare until") && note.brief.contains("never invent work"))
+    #expect(note.full.hasPrefix(QuotaNote.guardLine) && note.full.contains("prepare options for the Director"))
 }
 
 @Test func cyberUseNextRanksOnlyAccountsWithCyberAccess() {

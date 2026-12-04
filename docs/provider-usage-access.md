@@ -842,11 +842,19 @@ provider where any account has it. `cyberAccess` is true when the provider lists
 a cyber program for that login: an OpenAI Codex model offering a program beyond
 `standard`, such as Daybreak, or an Anthropic `claude-mythos` model. It is false
 when the list has none, and null until a read succeeds; a failed read keeps the
-last answer. `answers.providersByRoom` is advice on where spare quota is: each
-provider with `refillsUnusedPoints`, `coveredUntil`, `runsOutBeforeRefill` and a
-plain `line`, ordered from the most quota refilling unused to providers that run
-out before they refill, with unknown coverage between. The task and cyber
-access still decide the model. `deadlines` is a
+last answer. `answers.providersByRoom` is advice for whoever decides what to run: each
+provider's `state` (`spare`, `onPace`, `short` or `unknown`), the quota points
+that refill unused at the measured pace, when that room is lost
+(`roomExpiresAt`), when a short provider runs dry (`runsOutAt`), its next refill,
+the soonest banked reset (only the Director applies one, so it never counts as
+room) and the provider's `line`. Unused refill counts as spare only from a
+quarter of the remaining quota, so a provider on pace never reads as scarce.
+`answers.quotaNote` joins those lines under one guard line (the task still picks
+the model; never invent work to spend quota), with the spare-quota guidance when
+any provider has room. Callers show `full` when `signature` changed since they
+last showed it, and the self-contained `brief` otherwise; the signature moves
+only when a provider's state changes or a banked reset appears or expires. The
+wording was tested with OpenAI, Anthropic and Google models (#1200). `deadlines` is a
 sorted list of known future expiry dates, safe local IDs, typed account labels,
 observation times and states. Unknown expiry dates are never invented. App,
 widgets and companions consume the same account math; widgets alone filter Show

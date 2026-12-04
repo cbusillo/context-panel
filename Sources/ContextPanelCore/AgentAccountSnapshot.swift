@@ -93,10 +93,12 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public let useNext: [Recommendation]
         /// Use next limited to accounts with cyber access, for providers where any account has it.
         public let useNextCyber: [Recommendation]
-        /// Advice on where spare quota is: most unused refill first, providers that run out early last.
+        /// Advice on where spare quota is, every provider: room that expires sooner first, providers that run out early last.
         public let providersByRoom: [ProviderRoom]
+        /// The same advice as one note: print `full` when `signature` changed, `brief` otherwise.
+        public let quotaNote: QuotaNote
         /// `tightestAccountID` is the UI's word ("Tightest"); `closestAccountID` stays for existing readers.
-        enum CodingKeys: CodingKey { case closestAccountID, tightestAccountID, useNext, useNextCyber, providersByRoom }
+        enum CodingKeys: CodingKey { case closestAccountID, tightestAccountID, useNext, useNextCyber, providersByRoom, quotaNote }
         public func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(closestAccountID, forKey: .closestAccountID)
@@ -104,34 +106,9 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             try container.encode(useNext, forKey: .useNext)
             try container.encode(useNextCyber, forKey: .useNextCyber)
             try container.encode(providersByRoom, forKey: .providersByRoom)
+            try container.encode(quotaNote, forKey: .quotaNote)
         }
     }
-    public struct ProviderRoom: Encodable, Sendable {
-        public let provider: Provider
-        /// Quota points that refill unused at the measured pace; null without a forecast.
-        public let refillsUnusedPoints: Double?
-        /// When the provider's continuous coverage ends, or the lookahead it reached; null when coverage is unknown.
-        public let coveredUntil: Date?
-        public let runsOutBeforeRefill: Bool?
-        public let line: String
-
-        init(provider: Provider, forecast: ProviderPaceForecast?, now: Date) {
-            self.provider = provider
-            refillsUnusedPoints = forecast.map { $0.refillsUnused.rounded() }
-            coveredUntil = forecast?.coverage?.natural.until
-            runsOutBeforeRefill = forecast?.coverage?.natural.runsOutBeforeRefill
-            line = provider.accountDisplayName + ": " + AccountTerms.coverageOutlook(forecast, now: now).line
-        }
-
-        static func ordered(_ rooms: [Self]) -> [Self] {
-            let shortness = { (room: Self) in room.runsOutBeforeRefill == true ? 2 : room.runsOutBeforeRefill == nil ? 1 : 0 }
-            return rooms.sorted { lhs, rhs in
-                shortness(lhs) != shortness(rhs) ? shortness(lhs) < shortness(rhs)
-                    : (lhs.refillsUnusedPoints ?? 0) > (rhs.refillsUnusedPoints ?? 0)
-            }
-        }
-    }
-
     public struct Recommendation: Encodable, Sendable {
         public let provider: Provider
         public let accountID: String
@@ -373,15 +350,14 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         ranking = Provider.allCases.filter { provider in overview.accounts.contains { $0.metadata.provider == provider } }
             .map { overview.useNextRanking(provider: $0) }
         let nextIDs = Set(ranking.compactMap(\.useNextAccountID))
+        let rooms = overview.providerRooms(now: now)
         let recommendation = { (ranking: UseNextRanking) -> Recommendation? in
             ranking.useNextAccountID.map { Recommendation(provider: ranking.provider, accountID: $0,
                                                           reason: AccountTerms.useNextReason(ranking, overview: overview)) }
         }
         answers = Answers(closestAccountID: overview.closest?.id, useNext: ranking.compactMap(recommendation),
             useNextCyber: ranking.compactMap { overview.cyberUseNextRanking(provider: $0.provider) }.compactMap(recommendation),
-            providersByRoom: ProviderRoom.ordered(ranking.map {
-                ProviderRoom(provider: $0.provider, forecast: overview.paceForecast(provider: $0.provider), now: now)
-            }))
+            providersByRoom: rooms, quotaNote: QuotaNote(rooms: rooms))
         let assessments = Dictionary(overview.accounts.compactMap { account in account.resetAssessment.map { (account.id, $0) } },
                                      uniquingKeysWith: { first, _ in first })
         resetPrompts = assessments.values.compactMap { assessment -> ResetPrompt? in
