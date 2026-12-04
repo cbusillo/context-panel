@@ -106,13 +106,14 @@ MAX_SIMULATOR_DEVICE_COUNT = 256
 SIMCTL_CREATE_TIMEOUT = 30
 SIMCTL_BOOT_TIMEOUT = 60
 SIMCTL_BOOTSTATUS_TIMEOUT = 600
-SIMCTL_INSTALL_TIMEOUT = 300
+SIMCTL_INSTALL_TIMEOUT = 480
 SIMCTL_CONTAINER_TIMEOUT = 300
 SIMCTL_TERMINATE_TIMEOUT = 30
 SIMCTL_UI_TIMEOUT = 30
 SIMCTL_LAUNCH_TIMEOUT = 60
 SIMCTL_SCREENSHOT_TIMEOUT = 60
-SIMCTL_CLEANUP_TIMEOUT = 30
+SIMCTL_SHUTDOWN_TIMEOUT = 30
+SIMCTL_DELETE_TIMEOUT = 60
 XCODEBUILD_VISIONOS_CAPTURE_TIMEOUT = 600
 XCRESULT_EXPORT_TIMEOUT = 60
 CAPTURE_SETTLE_SECONDS = 3.0
@@ -1812,12 +1813,12 @@ def _cleanup_simulator(
     shutdown = _run(
         runner,
         ["xcrun", "simctl", "shutdown", cleanup_target],
-        SIMCTL_CLEANUP_TIMEOUT,
+        SIMCTL_SHUTDOWN_TIMEOUT,
     )
     deleted = _run(
         runner,
         ["xcrun", "simctl", "delete", cleanup_target],
-        SIMCTL_CLEANUP_TIMEOUT,
+        SIMCTL_DELETE_TIMEOUT,
     )
     target_matches, verification_error = _matching_simulators(
         runner,
