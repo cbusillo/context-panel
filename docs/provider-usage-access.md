@@ -842,7 +842,11 @@ provider where any account has it. `cyberAccess` is true when the provider lists
 a cyber program for that login: an OpenAI Codex model offering a program beyond
 `standard`, such as Daybreak, or an Anthropic `claude-mythos` model. It is false
 when the list has none, and null until a read succeeds; a failed read keeps the
-last answer. `deadlines` is a
+last answer. `answers.providersByRoom` is advice on where spare quota is: each
+provider with `refillsUnusedPoints`, `coveredUntil`, `runsOutBeforeRefill` and a
+plain `line`, ordered from the most quota refilling unused to providers that run
+out before they refill, with unknown coverage between. The task and cyber
+access still decide the model. `deadlines` is a
 sorted list of known future expiry dates, safe local IDs, typed account labels,
 observation times and states. Unknown expiry dates are never invented. App,
 widgets and companions consume the same account math; widgets alone filter Show

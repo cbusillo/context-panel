@@ -862,6 +862,19 @@ private extension UseNextRanking {
     #expect(ranking([agentOnly, ending]).entry(ending)?.reserve == UseNextRanking.useLastFloor)
 }
 
+@Test func providersByRoomPutsSpareQuotaFirstAndRunOutsLast() throws {
+    let roomy = Fixture(name: "roomy", weeklyUsed: 10, resetHours: 100, burn: 0.1)
+    let some = Fixture(name: "some", provider: .google, weeklyUsed: 50, resetHours: 100, burn: 0.2)
+    let short = Fixture(name: "short", provider: .anthropic, weeklyUsed: 90, resetHours: 100, burn: 1)
+    let view = overview([short, some, roomy])
+    let rooms = AgentAccountSnapshot.ProviderRoom.ordered([Provider.anthropic, .google, .openAI].map {
+        AgentAccountSnapshot.ProviderRoom(provider: $0, forecast: view.paceForecast(provider: $0), now: rankNow)
+    })
+    #expect(rooms.map(\.provider) == [.openAI, .google, .anthropic])
+    #expect(rooms.last?.runsOutBeforeRefill == true)
+    #expect(try #require(rooms.first?.refillsUnusedPoints) > (rooms[1].refillsUnusedPoints ?? .infinity))
+}
+
 @Test func cyberUseNextRanksOnlyAccountsWithCyberAccess() {
     let sooner = Fixture(name: "sooner", weeklyUsed: 10, resetHours: 20, cyberAccess: false)
     let later = Fixture(name: "later", weeklyUsed: 10, resetHours: 60, cyberAccess: true)
