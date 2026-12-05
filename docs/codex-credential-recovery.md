@@ -55,8 +55,12 @@ The source shows how a renewed credential reaches the connector:
 - Each refresh first re-imports every enabled home's bookmarked `auth.json`
   into Context Panel's Keychain (`importConfiguredAuthFiles` in
   [`SnapshotRefreshService.swift`](../Sources/ContextPanelCore/SnapshotRefreshService.swift)).
-  The connector then reads that copy. A file that Codex has rewritten is
-  therefore used on the next refresh. When the Keychain save fails, that
+  The connector then reads that copy. Codex replaces `auth.json` with a new
+  file when it renews, which leaves the stored bookmark stale. The refresh agent
+  cannot re-save a bookmark, and inside the sandbox it cannot read through a
+  stale one, so the app reads every configured home at launch and after each
+  background refresh: its read re-saves the bookmark and imports the renewed
+  sign-in, and the agent's next refresh uses it (#1214). When the Keychain save fails, that
   refresh reads the file it just imported, and the import retries the save on
   the next refresh. A stale copy remains in use only when the bookmarked file
   cannot be read (the user rebinds the home).

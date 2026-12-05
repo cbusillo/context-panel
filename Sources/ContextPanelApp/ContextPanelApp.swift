@@ -178,6 +178,7 @@ final class ContextPanelAppDelegate: NSObject, NSApplicationDelegate {
         registerOpenURLAppleEventHandler()
         registerPendingLimitWarningObserver()
         registerWidgetSnapshotUpdateObserver()
+        model.renewSignInFileAccess()
         registerWidgetTimelineRecoveryObservers()
         reconcileRefreshAgentRegistration()
         let healthTimer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
@@ -256,6 +257,7 @@ final class ContextPanelAppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                self?.model.renewSignInFileAccess()
                 self?.model.loadSnapshot(reloadWidgetTimelines: false)
             }
         }
@@ -5819,6 +5821,12 @@ final class ContextPanelAppModel: ObservableObject {
         model.errorMessage = snapshot.syncErrorMessage
         model.lastRefreshAt = snapshot.generatedAt
         return model
+    }
+
+    /// The background refresh agent cannot re-save a bookmark once Codex replaces a renewed `auth.json` (#1214);
+    /// the app's own read re-saves it and imports the renewed sign-in for the agent's next refresh.
+    func renewSignInFileAccess() {
+        _ = refreshService.importConfiguredAuthFiles()
     }
 
     func loadSnapshot(reloadWidgetTimelines: Bool = true) {
