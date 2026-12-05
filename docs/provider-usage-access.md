@@ -967,14 +967,13 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
   Paused weekly quota stays in the forecast but does not become another
   account's current target. A paid fallback route spends credits until its gate
   opens; that account's weekly quota is reconsidered at the next reading.
-- Batches follow the same deadline order. Pending receipts reduce projected
-  room using measured points per launch, until two distinct later observations of that account’s general quota or
-  thirty minutes acknowledge them. Older companion save timestamps cannot acknowledge a receipt. Without a per-launch estimate the batch allows
-  one pending launch per account; refresh observations before adding more. No command or
+- Batches follow the same deadline order. Pending receipts count as estimated
+  spend using measured points per launch, until two distinct later observations of that account’s general quota or
+  thirty minutes acknowledge them. Older companion save timestamps cannot acknowledge a receipt. Without a per-launch estimate
+  each pending launch counts as filling its account. Pending launches only spread
+  picks across accounts: a launchable account is never refused or delayed because
+  earlier launches are not yet in a reading (#1213). No command or
   credential path travels with this count-only evidence.
-  A pending-only wait publishes the receipt's expiration as `nextCapacityAt`;
-  refreshed observations can clear it sooner. Request a smaller batch when the
-  published order has fewer picks than requested.
   The order projects successive picks after pending spend; refresh after a
   batch for the new targets. A later projected pick can have a zero current target.
 - Saved-only readings publish their age and never claim Use next. Their launch
