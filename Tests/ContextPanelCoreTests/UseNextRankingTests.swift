@@ -329,12 +329,15 @@ private extension UseNextRanking {
     #expect(ranking([account, free]).useNextAccountID == free.id)
 }
 
-@Test func pendingLaunchesPublishTheirKnownRetryTime() throws {
+// #1213: launches are never refused or delayed only because earlier launches are not yet in a reading.
+@Test func pendingLaunchesNeverHoldBackALaunchableAccount() throws {
     let account = Fixture(name: "pending", weeklyUsed: 90, resetHours: 100, burn: 1)
-    let receipt = LaunchReceipt(provider: .openAI, accountID: account.id, launchedAt: rankNow.addingTimeInterval(-60))
-    let result = ranking([account], evidence: UseNextEvidence(receipts: [receipt]))
-    #expect(result.useNextAccountID == nil)
-    #expect(result.nextCapacityAt == receipt.launchedAt.addingTimeInterval(UseNextRanking.receiptReflectedAfter))
+    let receipts = (1...3).map { LaunchReceipt(provider: .openAI, accountID: account.id, launchedAt: rankNow.addingTimeInterval(-Double($0) * 10)) }
+    let result = ranking([account], evidence: UseNextEvidence(receipts: receipts))
+    #expect(result.useNextAccountID == account.id)
+    #expect(result.nextCapacityAt == nil)
+    #expect(UseNextRanking.allocate(result.entries, launches: 2, counts: result.entries.reduce(into: [:]) { $0[$1.accountID] = $1.pendingLaunches })
+        == [account.id, account.id])
 }
 
 @Test func blockedWeeklyQuotaDoesNotBecomeAnotherAccountsImmediateDepletionTarget() throws {
@@ -461,9 +464,8 @@ private extension UseNextRanking {
     let observed = LaunchReceipt(provider: .openAI, accountID: later.id, launchedAt: rankNow.addingTimeInterval(-hour))
     let result = ranking([first, later], evidence: UseNextEvidence(receipts: [pending, observed]))
     #expect(result.useNextAccountID == later.id)
-    #expect(!result.launchOrder.contains(first.id))
     let unmeasured = ranking([first, later])
-    #expect(unmeasured.launchOrder == [first.id, later.id])
+    #expect(unmeasured.launchOrder.prefix(2) == [first.id, later.id])
 }
 
 @Test func accountStrategyRetainsEventDrivenCreditDeadlines() throws {
@@ -965,7 +967,7 @@ private extension UseNextRanking {
     let receipt = LaunchReceipt(provider: .openAI, accountID: a.id, launchedAt: rankNow.addingTimeInterval(-60))
     let pending = AgentAccountSnapshot(configuration: configuration, stored: stored, history: [], now: rankNow, receipts: [receipt])
     #expect(pending.ranking.first?.entry(a)?.pendingLaunches == 1)
-    #expect(pending.answers.useNext.isEmpty)
+    #expect(pending.answers.useNext.first?.accountID == a.id)
     let snapshot = AgentAccountSnapshot(configuration: configuration, stored: stored, history: [], now: rankNow)
     let openAI = try #require(snapshot.ranking.first { $0.provider == .openAI })
     #expect(snapshot.answers.useNext.first?.accountID == openAI.useNextAccountID)
@@ -1544,14 +1546,6 @@ func sharedLaunchMergeKeepsDistinctEventsAndAcknowledgesOnlyTheRetainedObservati
         let accounts = AccountOverview(snapshot: source, reports: [fixture.report(now: rankNow)], now: rankNow)
         #expect(accounts.useNextRanking(provider: .openAI).launchOrder.isEmpty)
     }
-}
-
-@Test func receiptRetryUsesOnlyUnacknowledgedLaunches() {
-    let account = Fixture(name: "pending", weeklyUsed: 90)
-    let older = LaunchReceipt(provider: .openAI, accountID: account.id, launchedAt: rankNow.addingTimeInterval(-600))
-    let pending = LaunchReceipt(provider: .openAI, accountID: account.id, launchedAt: rankNow.addingTimeInterval(-60))
-    let evidence = UseNextEvidence(receipts: [older, pending], accountReadingTimes: [account.id: [-500.0, -400].map(rankNow.addingTimeInterval)])
-    #expect(ranking([account], evidence: evidence).nextCapacityAt == pending.launchedAt.addingTimeInterval(UseNextRanking.receiptReflectedAfter))
 }
 
 @Test func savedLaunchOrderExpiresAtThirtyMinutes() {

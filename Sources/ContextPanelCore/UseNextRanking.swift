@@ -278,13 +278,14 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
         return abs(resetsAt.timeIntervalSince(observedAt) - weekHours * 3_600) <= unstartedTolerance
     }
 
-    /// Deadline order, allowing for launches whose spend has not appeared in a reading yet.
+    /// Deadline order, spreading launches whose spend has not appeared in a reading yet.
+    /// Pending launches only steer the choice; a launchable account is never refused for them.
     public static func nextPick(_ entries: [Entry], counts: [String: Int]) -> String? {
-        entries.first { entry in
-            entry.canLaunch && (entry.pointsPerLaunch.map {
-                entry.availablePoints > Double(counts[entry.accountID, default: 0]) * $0
-            } ?? (counts[entry.accountID, default: 0] == 0))
-        }?.accountID
+        let launchable = entries.filter(\.canLaunch)
+        return (launchable.first { entry in
+            entry.pointsPerLaunch.map { entry.availablePoints > Double(counts[entry.accountID, default: 0]) * $0 }
+                ?? (counts[entry.accountID, default: 0] == 0)
+        } ?? launchable.first)?.accountID
     }
 
     static func main<T>(of items: [T], provider: Provider, period: (T) -> MainLimitWindow?, model: (T) -> String?,
@@ -425,7 +426,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
         }
         let wanted = max(requiredPace, min(pace, forecast?.sustainablePointsPerHour ?? requiredPace))
         var unallocated = wanted
-        var retryDates = excluded.compactMap(\.until).filter { $0 > now }
+        let retryDates = excluded.compactMap(\.until).filter { $0 > now }
         var entries = plans.filter { $0.gatedUntil == nil && ($0.remaining > 0 || $0.row.spendsUsageCredits) }.map { plan in
             let held = plan.reserve ?? 0
             let available = max(0, plan.remaining - held)
@@ -436,19 +437,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                     && $0.remaining > ($0.reserve ?? 0) && $0.deadline <= plan.deadline
             }
             let room = plan.spendingCredits ? Entry.creditLaunchRoom : min(available, plan.shortRoomPoints ?? available)
-            let count = pending[plan.row.id, default: 0]
-            let fitsPending = pointsPerLaunch.map { room > Double(count) * $0 } ?? (count == 0)
-            if !fitsPending && !isHeld && !planQuotaElsewhere && room > 0 {
-                let expiryOrder = (unacknowledged[plan.row.id] ?? []).sorted { $0.launchedAt < $1.launchedAt }
-                for (index, receipt) in expiryOrder.enumerated() {
-                    let stillPending = count - index - 1
-                    if pointsPerLaunch.map({ room > Double(stillPending) * $0 }) ?? (stillPending == 0) {
-                        retryDates.append(receipt.launchedAt.addingTimeInterval(receiptReflectedAfter))
-                        break
-                    }
-                }
-            }
-            let eligible = !isHeld && !planQuotaElsewhere && fitsPending
+            let eligible = !isHeld && !planQuotaElsewhere
             let feasible = plan.feasiblePointsPerHour(now: now)
             let targetUnknown = creditOnly && plan.creditPoints == nil
             let target = eligible && !targetUnknown ? min(unallocated, feasible ?? unallocated) : 0
@@ -457,7 +446,6 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let zero = projectedZero.flatMap { $0 <= plan.targetDeadline ? $0 : nil }
             var reason = isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
                 : planQuotaElsewhere ? "Plan quota that expires sooner goes first."
-                : !fitsPending ? "Waiting for pending launches to appear in a reading; refresh before adding more work."
                 : creditOnly && plan.credits?.expiresAt == nil ? plan.remaining <= 0
                     ? "Plan quota used up; credits keep it working after quota with known deadlines."
                     : "Weekly quota waits for its 5-hour reset; currently spending credits."
