@@ -373,7 +373,8 @@ struct AccountGlanceWidget: View {
         }
         let tag: Text? = next
             ? Text(AccountTerms.next.lowercased()).fontWeight(.semibold).foregroundStyle(palette.provider(account.metadata.provider))
-            : account.metadata.useLast ? Text(AccountTerms.useLast.lowercased()).foregroundStyle(palette.secondary) : nil
+            : account.metadata.useLast ? Text(AccountTerms.useLast.lowercased()).foregroundStyle(palette.secondary)
+            : account.metadata.agentUse == .never ? Text(AccountTerms.notForAgents.lowercased()).foregroundStyle(palette.secondary) : nil
         let rest = Text((tag == nil || facts.isEmpty ? "" : " · ") + facts.joined(separator: " · ")).foregroundStyle(palette.secondary)
         return (tag.map { $0 + rest } ?? rest)
             .font(.system(size: AccountTextSize.glanceMinimum)).monospacedDigit().lineLimit(1)

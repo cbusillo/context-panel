@@ -66,9 +66,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.launchEvidence = launchEvidence
     }
 
-    public func accountOverview(now: Date, widgetsOnly: Bool = false,
+    /// `agentsOnly` leaves out accounts set to For agents: Never, as if they didn't exist (#1234).
+    public func accountOverview(now: Date, widgetsOnly: Bool = false, agentsOnly: Bool = false,
                                 maximumAge: TimeInterval = SnapshotFreshness.widgetMaximumAge) -> AccountOverview {
-        AccountOverview(snapshot: usageSnapshot, reports: reports, metadata: accountDisplayMetadata,
+        AccountOverview(snapshot: usageSnapshot, reports: reports,
+                        metadata: agentsOnly ? accountDisplayMetadata?.filter { $0.agentUse != .never } : accountDisplayMetadata,
                         now: now, maximumAge: maximumAge, widgetsOnly: widgetsOnly,
                         isSavedSnapshot: state == .failure || syncErrorMessage != nil,
                         accountBurnRates: accountBurnRates ?? [:], launchEvidence: launchEvidence ?? UseNextEvidence())

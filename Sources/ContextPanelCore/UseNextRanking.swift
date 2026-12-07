@@ -484,6 +484,8 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             if !notForAgents && feasible != nil && target < wanted { notes.insert("5-hour capacity needs work on other accounts too.", at: 0) }
             if feasible == nil && !plan.burnEstimated && target > plan.burn { notes.insert("More work needed; achievable pace is unproved.", at: 0) }
             reason += notes.first.map { " " + $0 } ?? ""
+            // Advice for spending an account's quota or credits doesn't apply to one agents never use (#1234).
+            if notForAgents { reason = AccountTerms.notForAgents + "." }
             return Entry(accountID: plan.row.id, label: plan.row.metadata.label, reason: reason, deadline: plan.deadline,
                 unstarted: plan.unstarted, remaining: plan.remaining, burn: plan.burn, burnEstimated: plan.burnEstimated,
                 reserve: plan.reserve.map { _ in held }, pendingLaunches: pending[plan.row.id, default: 0], notes: notes,

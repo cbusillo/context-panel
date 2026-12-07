@@ -995,6 +995,31 @@ private extension UseNextRanking {
     #expect(LaunchReceiptStore.load(rootDirectory: root.appending(path: "missing"), now: rankNow).isEmpty)
 }
 
+// #1234: agents see an account set to For agents: Never exactly as if it didn't exist.
+@Test func agentSnapshotLeavesOutNeverAccounts() throws {
+    let agent = Fixture(name: "agent-account", weeklyUsed: 40, resetHours: 100, burn: 0.3)
+    let never = Fixture(name: "never-account", weeklyUsed: 5, resetHours: 20, burn: 0.2, neverForAgents: true)
+    func snapshot(_ fixtures: [Fixture]) -> AgentAccountSnapshot {
+        let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
+            LocalProviderAccountConfiguration(id: $0.name, provider: .openAI, connectorKind: .codexRateLimits, displayName: $0.name,
+                                              authPath: "/not/read/\($0.name)", agentUse: $0.neverForAgents ? .never : nil)
+        })
+        let stored = StoredUsageSnapshot(savedAt: rankNow,
+            snapshot: UsageSnapshot(generatedAt: rankNow, limits: fixtures.flatMap { $0.limits(now: rankNow) }),
+            reports: fixtures.map { $0.report(now: rankNow) })
+        return AgentAccountSnapshot(configuration: configuration, stored: stored, history: [], now: rankNow)
+    }
+    let withNever = snapshot([agent, never])
+    #expect(!withNever.accounts.contains { $0.id == never.id })
+    #expect(!withNever.ranking.flatMap(\.entries).contains { $0.accountID == never.id })
+    #expect(!withNever.ranking.flatMap(\.excluded).contains { $0.accountID == never.id })
+    let alone = snapshot([agent])
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    encoder.dateEncodingStrategy = .iso8601
+    #expect(try encoder.encode(withNever.answers) == encoder.encode(alone.answers))
+}
+
 @Test func agentSnapshotPublishesTheRankingAndAnswersWithItsFirstEntry() throws {
     let a = Fixture(name: "agent-account", weeklyUsed: 40, resetHours: 100, burn: 0)
     let b = Fixture(name: "personal-account", weeklyUsed: 99, resetHours: 80, useLast: true, bankedExpiryHours: [200])
