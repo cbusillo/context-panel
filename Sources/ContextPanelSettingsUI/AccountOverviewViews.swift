@@ -93,7 +93,8 @@ public struct AccountOverviewRow: View {
                 Text(account.metadata.label).font(.headline)
                 Text(account.metadata.provider.accountDisplayName + " · " + account.stateText)
                     .font(.caption).foregroundStyle(.secondary)
-                if account.metadata.useLast { Text("Use last").font(.caption).foregroundStyle(.secondary) }
+                if account.metadata.useLast { Text(AccountTerms.useLast).font(.caption).foregroundStyle(.secondary) }
+                if account.metadata.agentUse == .never { Text(AccountTerms.notForAgents).font(.caption).foregroundStyle(.secondary) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(account.remainingText + " left").font(.title3.weight(.semibold)).monospacedDigit()

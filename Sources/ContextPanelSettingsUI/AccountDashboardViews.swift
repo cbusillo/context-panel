@@ -282,6 +282,8 @@ public struct AccountDashboardPanel: View {
         }
         if account.metadata.useLast {
             text = text + Text("  " + AccountTerms.useLast).font(scaledFont(AccountTextSize.appMinimum, weight: .medium)).foregroundColor(palette.secondary)
+        } else if account.metadata.agentUse == .never {
+            text = text + Text("  " + AccountTerms.notForAgents).font(scaledFont(AccountTextSize.appMinimum, weight: .medium)).foregroundColor(palette.secondary)
         }
         return text
     }
@@ -456,7 +458,8 @@ public struct AccountDashboardDetail: View {
                      + Text(" · \(account.stateText)" + (account.observedAt.map { " · updated " + AccountPaceText.when($0, now: now) } ?? ""))
                      + (Provider.allCases.contains(where: { overview.useNext(provider: $0)?.id == account.id })
                         ? Text(" · " + AccountTerms.useNext).fontWeight(.semibold).foregroundColor(palette.provider(account.metadata.provider)) : Text(""))
-                     + (account.metadata.useLast ? Text(" · " + AccountTerms.useLast) : Text(""))
+                     + (account.metadata.useLast ? Text(" · " + AccountTerms.useLast)
+                        : account.metadata.agentUse == .never ? Text(" · " + AccountTerms.notForAgents) : Text(""))
                      + (account.cyberAccess == true ? Text(" · " + AccountTerms.cyberAccess) : Text("")))
                         .font(.system(size: 12)).foregroundStyle(palette.secondary)
                 }

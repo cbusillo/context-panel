@@ -321,7 +321,7 @@ private func accountFixture(now: Date) -> WidgetSnapshot {
         reports.append(StoredProviderReport(provider: row.1, accountID: id, accountName: "Unexported provider identity",
             generatedAt: now, resetCredits: banked, status: .healthy, errorMessage: nil))
         metadata.append(AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(row.1, id),
-            configurationID: AccountDisplayMetadata.safeID(row.1, id), provider: row.1, label: row.0, useLast: index == 2))
+            configurationID: AccountDisplayMetadata.safeID(row.1, id), provider: row.1, label: row.0, agentUse: index == 2 ? .last : .normal))
     }
     return WidgetSnapshot(state: .ready, generatedAt: now, limits: limits, reports: reports, status: .healthy,
         message: "", accountDisplayMetadata: metadata, accountBurnRates: rates)

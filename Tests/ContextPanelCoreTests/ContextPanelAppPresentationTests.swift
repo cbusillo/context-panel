@@ -172,7 +172,7 @@ import ContextPanelTVSupport
         resetsAt: later.addingTimeInterval(3600), lastUpdatedAt: later, confidence: .observed)
     let rate = ObservedBurnRate(limitID: limit.id, unitsPerHour: 12, observedDurationHours: 2, sampleCount: 4)
     let metadata = AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(limit.provider, limit.accountID),
-        configurationID: "fixture-config", provider: limit.provider, label: "Studio fixture", useLast: true)
+        configurationID: "fixture-config", provider: limit.provider, label: "Studio fixture", agentUse: .last)
     let isolatedSnapshot = WidgetSnapshot(state: .ready, generatedAt: later, limits: [limit],
         observedBurnRates: [limit.id: rate],
         fastModeForecastSettings: FastModeForecastSettings(fastModeMultiplier: 3, reserveUnits: 9),

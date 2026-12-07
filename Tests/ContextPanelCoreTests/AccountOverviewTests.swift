@@ -13,7 +13,7 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
                               useLast: Bool = false) -> AccountDisplayMetadata {
     AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(provider, account),
                            configurationID: AccountDisplayMetadata.safeID(provider, account),
-                           provider: provider, label: account, showInWidgets: !hidden, useLast: useLast)
+                           provider: provider, label: account, showInWidgets: !hidden, agentUse: useLast ? .last : .normal)
 }
 
 @Test func overviewRanksTheTightestWindowAndRequiresRoomInEveryWindow() throws {
@@ -98,7 +98,7 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
 @Test func overviewMetadataCarriesTypedLabelsAndPreferencesWithoutSourceOrCredentialIdentity() throws {
     var setup = LocalProviderAccountConfiguration(id: "person@example.invalid", provider: .openAI,
         connectorKind: .codexRateLimits, displayName: "Typed@example.invalid", authPath: "/private/source/auth.json",
-        showInWidgets: false, useLast: true)
+        showInWidgets: false, agentUse: .last)
     setup.accountAliases = [setup.id: "Alias@example.invalid"]
     let snapshot = StoredUsageSnapshot(savedAt: overviewNow,
         snapshot: UsageSnapshot(generatedAt: overviewNow, limits: [overviewLimit(setup.id, "Weekly", used: 20)]),
@@ -122,7 +122,7 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
 
 @Test func companionAccountMetadataMatchesCompanionLimitsAndSurvivesBindingAndRemoteMerge() throws {
     let setup = LocalProviderAccountConfiguration(id: "a", provider: .openAI, connectorKind: .codexRateLimits,
-        displayName: "Typed@example.invalid", authPath: "/not/read/auth.json", showInWidgets: false, useLast: true)
+        displayName: "Typed@example.invalid", authPath: "/not/read/auth.json", showInWidgets: false, agentUse: .last)
     let stored = StoredUsageSnapshot(savedAt: overviewNow,
         snapshot: UsageSnapshot(generatedAt: overviewNow, limits: [overviewLimit("a", "Weekly", used: 20)]),
         reports: [StoredProviderReport(provider: .openAI, accountID: "a", configuredAccountID: "a",
@@ -221,7 +221,7 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
         let setup = LocalProviderAccountConfiguration(id: id, provider: provider,
             connectorKind: provider == .openAI ? .codexRateLimits : .claudeOAuthUsage,
             displayName: "Typed \(id)", authPath: provider == .openAI ? "/synthetic/auth.json" : nil,
-            showInWidgets: !hidden, useLast: useLast)
+            showInWidgets: !hidden, agentUse: useLast ? .last : .normal)
         let stored = StoredUsageSnapshot(savedAt: now,
             snapshot: UsageSnapshot(generatedAt: now, limits: [overviewLimit(id, "Weekly", used: 20, at: now, provider: provider)]),
             reports: [StoredProviderReport(provider: provider, accountID: id, configuredAccountID: id,
@@ -293,4 +293,25 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
         metadata: [overviewMetadata("a")], now: overviewNow)
     let window = try #require(overview.accounts.first?.windows.first)
     #expect(window.duration == nil)
+}
+
+// #1226: companions read agentUse, and a Mac or companion on either side of the release still reads the other.
+@Test func syncedAccountMetadataCarriesAgentUseAndStaysReadableByOlderCompanions() throws {
+    let metadata = AccountDisplayMetadata(id: "a", configurationID: "a", provider: .openAI, label: "A", agentUse: .never)
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(metadata)) as? [String: Any]
+    #expect(encoded?["agentUse"] as? String == "never")
+    #expect(encoded?["useLast"] as? Bool == false)
+    #expect(try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONEncoder().encode(metadata)).agentUse == .never)
+
+    var older = try #require(encoded)
+    older["agentUse"] = nil
+    older["useLast"] = true
+    let fromOlderMac = try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONSerialization.data(withJSONObject: older))
+    #expect(fromOlderMac.agentUse == .last)
+    older["useLast"] = false
+    #expect(try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONSerialization.data(withJSONObject: older)).agentUse == .normal)
+
+    let last = AccountDisplayMetadata(id: "b", configurationID: "b", provider: .openAI, label: "B", agentUse: .last)
+    let forOlderCompanion = try JSONSerialization.jsonObject(with: JSONEncoder().encode(last)) as? [String: Any]
+    #expect(forOlderCompanion?["useLast"] as? Bool == true)
 }

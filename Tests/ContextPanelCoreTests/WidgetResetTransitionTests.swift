@@ -28,7 +28,7 @@ func resetTransitionSnapshot(provider: Provider = .openAI, firstUsed: Int = 100,
         }, status: .limited, message: "Current", accountDisplayMetadata: ids.map { id in
             AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(provider, id), configurationID: id,
                                    provider: provider, label: id, showInWidgets: id == "empty",
-                                   useLast: id == "use-last", readState: id == "use-last" ? secondState : nil)
+                                   agentUse: id == "use-last" ? .last : .normal, readState: id == "use-last" ? secondState : nil)
         })
 }
 

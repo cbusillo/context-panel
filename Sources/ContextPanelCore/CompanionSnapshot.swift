@@ -1821,7 +1821,7 @@ public extension AccountDisplayMetadata {
             return Self(id: safeID(entry.provider, companionID),
                         configurationID: setup.map { companionConfigurationID($0, publisherID: publisherID) } ?? entry.configurationID,
                         provider: entry.provider, label: entry.label, isEnabled: entry.isEnabled,
-                        showInWidgets: entry.showInWidgets, useLast: entry.useLast,
+                        showInWidgets: entry.showInWidgets, agentUse: entry.agentUse,
                         sourceConfigured: entry.sourceConfigured, readState: entry.readState)
         }
     }

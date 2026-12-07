@@ -55,6 +55,15 @@ public enum AccountTerms {
     public static let tightest = "Tightest"
     public static let useNext = "Use next"
     public static let useLast = "Use last"
+    public static let forAgents = "For agents"
+    public static let notForAgents = "Not used for agents"
+    public static func agentUse(_ value: AgentUse) -> String {
+        switch value {
+        case .normal: "Normal"
+        case .last: "Last"
+        case .never: "Never"
+        }
+    }
     public static let cyberAccess = "Cyber access"
     public static let next = "NEXT"
     public static let last = "LAST"

@@ -199,7 +199,7 @@ private extension Range where Bound == Int {
     let limit = try #require(saved.limits.first)
     let account = AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(limit.provider, limit.accountID),
         configurationID: AccountDisplayMetadata.safeID(limit.provider, limit.configuredAccountID ?? limit.accountID),
-        provider: limit.provider, label: "Work", useLast: true)
+        provider: limit.provider, label: "Work", agentUse: .last)
     let snapshot = WidgetSnapshot(state: .ready, generatedAt: now, limits: saved.limits, reports: saved.reports,
         status: saved.status, message: "", accountDisplayMetadata: [account])
     let widget = ContextPanelWidgetContentView(family: .systemLarge, snapshot: snapshot,

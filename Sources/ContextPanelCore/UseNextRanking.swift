@@ -335,7 +335,9 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
         var excluded: [Exclusion] = []
         var plans: [SpendPlan] = []
         for row in rows {
+            // A Never account's own gates say nothing about when agents can launch (#1226).
             let exclude = { (reason: String, until: Date?) in
+                guard row.metadata.agentUse != .never else { return }
                 excluded.append(.init(accountID: row.id, label: row.metadata.label, reason: reason, until: until))
             }
             if row.state == .off { exclude("Off", nil); continue }
@@ -375,7 +377,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let hours = max(minimumHours, refill.timeIntervalSince(now) / 3_600)
             let reserve: Double? = if row.metadata.useLast && !multipleUseLast {
                 rows.contains { $0.id != row.id && $0.metadata.isEnabled && $0.metadata.sourceConfigured
-                    && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }
+                    && $0.metadata.agentUse != .never && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }
                     ? min(remaining, max(useLastFloor, (personal ?? 0) * hours)) : 0
             } else { nil }
             var notes = row.windows.filter { window in
@@ -411,12 +413,15 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             return lhs != rhs ? lhs < rhs
                 : max(0, $0.remaining - ($0.reserve ?? 0)) > max(0, $1.remaining - ($1.reserve ?? 0))
         }
+        let complete = plans.count == current.count && current.count == rows.filter {
+            $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
+        }.count
         let forecast = current.isEmpty ? nil : ProviderPaceForecast(provider: provider, plans: plans, pace: pace, measured: !measured.isEmpty,
-            complete: plans.count == current.count && current.count == rows.filter {
-                $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
-            }.count, now: now)
+            complete: complete, now: now)
         var cumulative = 0.0
-        let currentPlans = plans.filter { $0.gatedUntil == nil }
+        // Never accounts keep their quota in the forecast but take no launches (#1226).
+        let forAgents = { (plan: SpendPlan) in plan.row.metadata.agentUse != .never }
+        let currentPlans = plans.filter { $0.gatedUntil == nil && forAgents($0) }
         let expiryPace = ProviderPaceForecast.expiryPace(currentPlans.filter { !$0.spendingCredits }, now: now)
         let requiredPace = currentPlans.reduce(expiryPace) { required, plan in
             let held = protectedExpiry == nil ? plan.reserve ?? 0 : 0
@@ -424,7 +429,13 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let hours = max(minimumHours, plan.targetDeadline.timeIntervalSince(now) / 3_600)
             return max(required, cumulative / hours)
         }
-        let wanted = max(requiredPace, min(pace, forecast?.sustainablePointsPerHour ?? requiredPace))
+        // Agent work is sized from agent accounts; your own use of a Never account doesn't add to it.
+        let agentMeasured = current.filter { $0.metadata.agentUse != .never }.compactMap { $0.mainWindow.flatMap { $0.isCurrent ? $0.burnPoints : nil } }
+        let agentPace = agentMeasured.reduce(0, +)
+        let agentForecast = plans.allSatisfy(forAgents) ? forecast : current.isEmpty ? nil
+            : ProviderPaceForecast(provider: provider, plans: plans.filter(forAgents), pace: agentPace,
+                measured: !agentMeasured.isEmpty, complete: complete, now: now)
+        let wanted = max(requiredPace, min(agentPace, agentForecast?.sustainablePointsPerHour ?? requiredPace))
         var unallocated = wanted
         let retryDates = excluded.compactMap(\.until).filter { $0 > now }
         var entries = plans.filter { $0.gatedUntil == nil && ($0.remaining > 0 || $0.row.spendsUsageCredits) }.map { plan in
@@ -433,25 +444,27 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let isHeld = plan.remaining > 0 && available <= 0
             let creditOnly = plan.spendingCredits
             let planQuotaElsewhere = creditOnly && plans.contains {
-                !$0.spendingCredits && $0.gatedUntil == nil
+                !$0.spendingCredits && $0.gatedUntil == nil && forAgents($0)
                     && $0.remaining > ($0.reserve ?? 0) && $0.deadline <= plan.deadline
             }
             let room = plan.spendingCredits ? Entry.creditLaunchRoom : min(available, plan.shortRoomPoints ?? available)
-            let eligible = !isHeld && !planQuotaElsewhere
+            let notForAgents = !forAgents(plan)
+            let eligible = !isHeld && !planQuotaElsewhere && !notForAgents
             let feasible = plan.feasiblePointsPerHour(now: now)
             let targetUnknown = creditOnly && plan.creditPoints == nil
             let target = eligible && !targetUnknown ? min(unallocated, feasible ?? unallocated) : 0
             unallocated -= target
             let projectedZero = !creditOnly && target > 0 && held == 0 ? now.addingTimeInterval(plan.remaining / target * 3_600) : nil
             let zero = projectedZero.flatMap { $0 <= plan.targetDeadline ? $0 : nil }
-            var reason = isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
+            var reason = notForAgents ? AccountTerms.notForAgents + "."
+                : isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
                 : planQuotaElsewhere ? "Plan quota that expires sooner goes first."
                 : creditOnly && plan.credits?.expiresAt == nil ? plan.remaining <= 0
                     ? "Plan quota used up; credits keep it working after quota with known deadlines."
                     : "Weekly quota waits for its 5-hour reset; currently spending credits."
                 : "Spend what expires first, by \(ContextPanelDateFormatting.resetDeadline(plan.deadline))."
             let unreadableQuota = rows.contains { other in other.id != plan.row.id && other.metadata.isEnabled && other.metadata.sourceConfigured
-                && other.state != .notConnected && !rankable.contains(where: { $0.id == other.id }) }
+                && other.metadata.agentUse != .never && other.state != .notConnected && !rankable.contains(where: { $0.id == other.id }) }
             if isHeld && unreadableQuota { reason += " Refresh or sign in to the other account to confirm which quota remains." }
             if held > 0 && !isHeld { reason += " Keep about \(Int(held.rounded()))% for your own use." }
             if plan.bankedDue > 0 {
@@ -468,7 +481,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 }
             }
             var notes = plan.notes
-            if feasible != nil && target < wanted { notes.insert("5-hour capacity needs work on other accounts too.", at: 0) }
+            if !notForAgents && feasible != nil && target < wanted { notes.insert("5-hour capacity needs work on other accounts too.", at: 0) }
             if feasible == nil && !plan.burnEstimated && target > plan.burn { notes.insert("More work needed; achievable pace is unproved.", at: 0) }
             reason += notes.first.map { " " + $0 } ?? ""
             return Entry(accountID: plan.row.id, label: plan.row.metadata.label, reason: reason, deadline: plan.deadline,
@@ -617,7 +630,7 @@ extension AccountOverview {
         let hours = LaunchReceiptStore.lookback / 3_600
         var points = 0.0
         var launches = 0
-        for row in rows where !(row.metadata.useLast && !multipleUseLast) {
+        for row in rows where !(row.metadata.useLast && !multipleUseLast) && row.metadata.agentUse != .never {
             guard let main = row.mainWindow, main.isCurrent, let burn = main.burnPoints else { continue }
             let count = evidence.receipts.filter { $0.accountID == row.id
                 && now.timeIntervalSince($0.launchedAt) <= LaunchReceiptStore.lookback }.count

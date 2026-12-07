@@ -770,7 +770,9 @@ expiry instant. Historical observations remain in the stored provider report.
 Saved/failing reads keep unexpired offers explicitly marked last seen. A reported
 zero remains distinguishable from no observation.
 
-Each account also exposes `showInWidgets`, `useLast`, its nullable tightest
+Each account also exposes `showInWidgets`, `agentUse` (`normal`, `last` or
+`never`; Use next never picks a `never` account), `useLast` (true when
+`agentUse` is `last`, kept for schema-1 readers), its nullable tightest
 `remainingFraction`, `limitingWindowID`, and `limitingWindowLabel`. The headline
 fraction measures that limiting window, which can change between readings; it
 is not a weekly allowance or a burn-rate sample. Read the `windows` entries
