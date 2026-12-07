@@ -928,6 +928,30 @@ private extension UseNextRanking {
     #expect(ranking([sooner, later]).useNextAccountID == sooner.id)
 }
 
+// #1226: a Never account's own state never steers agents: not their next capacity, targets, notes or the Last hold.
+@Test func neverForAgentsAccountDoesNotSteerAgentAccounts() throws {
+    let normalEmpty = Fixture(name: "normal", weeklyUsed: 100, resetHours: 48)
+    let neverEmpty = Fixture(name: "never", weeklyUsed: 100, resetHours: 2, neverForAgents: true)
+    let waiting = ranking([normalEmpty, neverEmpty])
+    #expect(waiting.useNextAccountID == nil)
+    #expect(waiting.nextCapacityAt == rankNow.addingTimeInterval(48 * hour))
+    #expect(!waiting.excluded.contains { $0.accountID == neverEmpty.id })
+
+    let agent = Fixture(name: "agent", weeklyUsed: 60, resetHours: 100, burn: 0.4)
+    let busyNever = Fixture(name: "busy", weeklyUsed: 10, resetHours: 50, burn: 1.5, neverForAgents: true)
+    let target = { (fixtures: [Fixture]) in ranking(fixtures).entries.first { $0.accountID == agent.id }?.targetPointsPerHour }
+    #expect(target([agent, busyNever]) != nil && target([agent, busyNever]) == target([agent]))
+
+    let claudeAgent = Fixture(name: "claude-agent", provider: .anthropic, weeklyUsed: 20, resetHours: 100, burn: 0.5)
+    let claudeNever = Fixture(name: "claude-never", provider: .anthropic, weeklyUsed: 20, resetHours: 100, burn: 0.5, neverForAgents: true)
+    let claude = ranking([claudeAgent, claudeNever], provider: .anthropic)
+    #expect(claude.entries.first { $0.accountID == claudeNever.id }?.reason == AccountTerms.notForAgents + ".")
+
+    let last = Fixture(name: "last", weeklyUsed: 50, resetHours: 100, useLast: true)
+    let otherNever = Fixture(name: "other-never", weeklyUsed: 10, resetHours: 100, neverForAgents: true)
+    #expect(ranking([last, otherNever]).useNextAccountID == last.id)
+}
+
 // Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
 @Test func useLastCushionHoldsItsUseWhileLaunchCostIsUnmeasured() throws {
     let personal = Fixture(name: "personal", weeklyUsed: 9, resetHours: 150, burn: 0.7, useLast: true)

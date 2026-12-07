@@ -132,6 +132,8 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public let state: AccountCapacityState
         public let showInWidgets: Bool
         public let agentUse: AgentUse
+        /// Schema-1 readers rely on it; true when agentUse is last.
+        public var useLast: Bool { agentUse == .last }
         public let remainingFraction: Double?
         public let limitingWindowID: String?
         public var limitingWindowLabel: String? { display?.tightestWindow }
@@ -148,7 +150,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public var resetAssessment: ResetAssessment? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, configurationID, provider, label, state, showInWidgets, agentUse, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, cyberAccess, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
+            case id, configurationID, provider, label, state, showInWidgets, agentUse, useLast, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, cyberAccess, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -160,6 +162,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             try container.encode(state, forKey: .state)
             try container.encode(showInWidgets, forKey: .showInWidgets)
             try container.encode(agentUse, forKey: .agentUse)
+            try container.encode(useLast, forKey: .useLast)
             try container.encode(remainingFraction, forKey: .remainingFraction)
             try container.encode(limitingWindowID, forKey: .limitingWindowID)
             try container.encode(limitingWindowLabel, forKey: .limitingWindowLabel)

@@ -308,4 +308,10 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
     older["useLast"] = true
     let fromOlderMac = try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONSerialization.data(withJSONObject: older))
     #expect(fromOlderMac.agentUse == .last)
+    older["useLast"] = false
+    #expect(try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONSerialization.data(withJSONObject: older)).agentUse == .normal)
+
+    let last = AccountDisplayMetadata(id: "b", configurationID: "b", provider: .openAI, label: "B", agentUse: .last)
+    let forOlderCompanion = try JSONSerialization.jsonObject(with: JSONEncoder().encode(last)) as? [String: Any]
+    #expect(forOlderCompanion?["useLast"] as? Bool == true)
 }
