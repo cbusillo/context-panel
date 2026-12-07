@@ -313,13 +313,12 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
     }
 
     static let chatGPTPromptAvoided = "Codex starts sessions here with the ChatGPT agent prompt, which refuses ordinary worker briefs; other accounts go first."
-    static let chatGPTPromptNote = "Codex starts sessions here with the ChatGPT agent prompt; if a worker balks, restate the brief's authority once."
 
     /// Workers launched under the ChatGPT agent prompt refused ordinary briefs (#1223), so those accounts
     /// take launches only when no other account can.
     static func make(provider: Provider, rows: [AccountOverview.Account], evidence: UseNextEvidence, now: Date) -> Self {
         let ranking = make(provider: provider, rows: rows, evidence: evidence, now: now, avoidChatGPTPrompt: true)
-        guard ranking.useNextAccountID == nil, rows.contains(where: { $0.chatGPTAgentPrompt == true }) else { return ranking }
+        guard !ranking.entries.contains(where: \.canLaunch), rows.contains(where: { $0.chatGPTAgentPrompt == true }) else { return ranking }
         return make(provider: provider, rows: rows, evidence: evidence, now: now, avoidChatGPTPrompt: false)
     }
 
@@ -397,7 +396,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             if assumedFull { notes.append(AccountTerms.assumedResetLaunch) }
             if row.isCodexSignInExpired { notes.append(AccountTerms.codexSignInExpired) }
             if row.state == .stale { notes.append(AccountCapacityState.stale.displayText) }
-            if row.chatGPTAgentPrompt == true && !avoidChatGPTPrompt { notes.append(chatGPTPromptNote) }
+            if row.chatGPTAgentPrompt == true && !avoidChatGPTPrompt { notes.append(AccountTerms.chatGPTAgentPrompt) }
             plans.append(SpendPlan(row: row, remaining: remaining, refill: refill, burn: burn ?? averageBurn,
                 burnEstimated: burn == nil, unstarted: unstarted, reserve: reserve, notes: notes,
                 credits: evidence.credits?[row.id], gatedUntil: gatedUntil, now: now))
@@ -429,7 +428,8 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
             }.count, now: now)
         var cumulative = 0.0
-        let currentPlans = plans.filter { $0.gatedUntil == nil }
+        let avoided = { (plan: SpendPlan) in avoidChatGPTPrompt && plan.row.chatGPTAgentPrompt == true }
+        let currentPlans = plans.filter { $0.gatedUntil == nil && !avoided($0) }
         let expiryPace = ProviderPaceForecast.expiryPace(currentPlans.filter { !$0.spendingCredits }, now: now)
         let requiredPace = currentPlans.reduce(expiryPace) { required, plan in
             let held = protectedExpiry == nil ? plan.reserve ?? 0 : 0
@@ -446,19 +446,19 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let isHeld = plan.remaining > 0 && available <= 0
             let creditOnly = plan.spendingCredits
             let planQuotaElsewhere = creditOnly && plans.contains {
-                !$0.spendingCredits && $0.gatedUntil == nil
+                !$0.spendingCredits && $0.gatedUntil == nil && !avoided($0)
                     && $0.remaining > ($0.reserve ?? 0) && $0.deadline <= plan.deadline
             }
             let room = plan.spendingCredits ? Entry.creditLaunchRoom : min(available, plan.shortRoomPoints ?? available)
-            let avoided = avoidChatGPTPrompt && plan.row.chatGPTAgentPrompt == true
-            let eligible = !isHeld && !planQuotaElsewhere && !avoided
+            let isAvoided = avoided(plan)
+            let eligible = !isHeld && !planQuotaElsewhere && !isAvoided
             let feasible = plan.feasiblePointsPerHour(now: now)
             let targetUnknown = creditOnly && plan.creditPoints == nil
             let target = eligible && !targetUnknown ? min(unallocated, feasible ?? unallocated) : 0
             unallocated -= target
             let projectedZero = !creditOnly && target > 0 && held == 0 ? now.addingTimeInterval(plan.remaining / target * 3_600) : nil
             let zero = projectedZero.flatMap { $0 <= plan.targetDeadline ? $0 : nil }
-            var reason = avoided ? chatGPTPromptAvoided
+            var reason = isAvoided ? chatGPTPromptAvoided
                 : isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
                 : planQuotaElsewhere ? "Plan quota that expires sooner goes first."
                 : creditOnly && plan.credits?.expiresAt == nil ? plan.remaining <= 0

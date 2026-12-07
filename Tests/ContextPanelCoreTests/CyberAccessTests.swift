@@ -22,6 +22,9 @@ private func json(_ text: String) -> Data { Data(text.utf8) }
     #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: models("You are ChatGPT, an agent", "You are Codex")) == true)
     #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: models("You are Codex, an agent", "You are ChatGPT")) == false)
     #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: json(#"{"models":[{"slug":"a","priority":1}]}"#)) == nil)
+    let unlisted = json(#"{"models":[{"slug":"a","priority":0,"visibility":"none","model_messages":{"instructions_template":"You are ChatGPT"}},"#
+        + #"{"slug":"b","priority":1,"visibility":"list","model_messages":{"instructions_template":"You are Codex"}}]}"#)
+    #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: unlisted) == false)
     #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: json("not json")) == nil)
 }
 
@@ -48,15 +51,22 @@ private final class PathRoutingHTTPClient: ConnectorHTTPClient, @unchecked Senda
         "/backend-api/wham/usage": #"{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":604800,"reset_at":1800300000}}}"#,
         "/backend-api/codex/models": #"{"models":[{"slug":"gpt-daybreak-blue-latest","priority":1,"available_access_programs":{"cyber":["daybreak_blue"]},"model_messages":{"instructions_template":"You are ChatGPT, an agent"}}]}"#,
     ])
-    let connector = CodexRateLimitConnector(
-        accounts: [CodexAccountConfiguration(authPath: "/tmp/openai.json", accountName: "OpenAI",
-                                             cyberAccessEndpoint: CodexAccountConfiguration.codexModelsEndpoint)],
-        httpClient: http, fileLoader: { _ in auth })
+    let accounts = [CodexAccountConfiguration(authPath: "/tmp/openai.json", accountName: "OpenAI",
+                                              cyberAccessEndpoint: CodexAccountConfiguration.codexModelsEndpoint)]
+    let connector = CodexRateLimitConnector(accounts: accounts, httpClient: http, fileLoader: { _ in auth })
 
     let result = await connector.refresh(now: Date(timeIntervalSince1970: 1_800_000_000))
 
     #expect(result.reports.map(\.cyberAccess) == [true])
     #expect(result.reports.map(\.chatGPTAgentPrompt) == [true])
+    // A read that names no prompt returns the account to the rotation.
+    let plain = PathRoutingHTTPClient([
+        "/backend-api/wham/usage": http.routes["/backend-api/wham/usage"]!,
+        "/backend-api/codex/models": #"{"models":[{"slug":"gpt-6","priority":1}]}"#,
+    ])
+    let cleared = await CodexRateLimitConnector(accounts: accounts, httpClient: plain, fileLoader: { _ in auth })
+        .refresh(now: Date(timeIntervalSince1970: 1_800_000_000))
+    #expect(cleared.reports.map(\.chatGPTAgentPrompt) == [false])
     #expect(http.requests.filter { $0.url.path == "/backend-api/codex/models" }.count == 1)
     #expect(http.requests.first { $0.url.path == "/backend-api/codex/models" }?.headers["Authorization"] == "Bearer token-secret")
 }

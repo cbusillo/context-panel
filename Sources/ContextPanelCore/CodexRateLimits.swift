@@ -493,7 +493,8 @@ public struct CodexRateLimitConnector: ProviderConnector {
                     ProviderUsageCreditSummary(hasCredits: $0.hasCredits, unlimited: $0.unlimited, balance: $0.balance.flatMap(Double.init))
                 },
                 cyberAccess: models.flatMap(CodexCyberAccessParser.cyberAccess(from:)),
-                chatGPTAgentPrompt: models.flatMap(CodexAgentPromptParser.chatGPTAgentPrompt(from:)),
+                // A read that names no prompt clears the flag; only a failed read keeps the last answer.
+                chatGPTAgentPrompt: models.map { CodexAgentPromptParser.chatGPTAgentPrompt(from: $0) ?? false },
                 accessState: snapshots.first?.creditBackedAccess ?? .unknown,
                 legacyAccountID: legacyLocalAccountID,
                 sharedAccountIdentity: identity,

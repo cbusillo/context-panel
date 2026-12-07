@@ -17,10 +17,11 @@ public enum CodexCyberAccessParser {
 
 /// Codex starts each session with the agent prompt the provider lists for the model (#1223).
 /// Workers whose default model starts "You are ChatGPT" refused ordinary briefs; "You are Codex" did not.
+/// Nil when the list names no default model with a prompt; Codex then uses its own built-in prompt.
 public enum CodexAgentPromptParser {
     public static func chatGPTAgentPrompt(from data: Data) -> Bool? {
         guard let payload = try? JSONDecoder().decode(Payload.self, from: data),
-              let model = payload.models.filter({ $0.visibility != "hide" }).min(by: { ($0.priority ?? .max) < ($1.priority ?? .max) }),
+              let model = payload.models.filter({ ($0.visibility ?? "list") == "list" }).min(by: { ($0.priority ?? .max) < ($1.priority ?? .max) }),
               let prompt = model.messages?.template?.drop(while: \.isWhitespace), !prompt.isEmpty else { return nil }
         return prompt.hasPrefix("You are ChatGPT")
     }

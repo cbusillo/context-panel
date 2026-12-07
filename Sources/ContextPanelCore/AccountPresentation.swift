@@ -73,6 +73,8 @@ public enum AccountTerms {
     public static let nextSevenDays = "Next 7 days"
     public static let noCurrentReading = "No current reading"
     public static let codexSignInExpired = "Codex sign-in expired"
+    /// #1223: only when no other account can take the launch.
+    public static let chatGPTAgentPrompt = "Codex starts it with the ChatGPT agent prompt; restate the brief's authority once if a worker balks"
     public static let noEligibleAccount = "No eligible account for Use next"
     public static let addFirstAccount = "Add your first account"
     public static let unknown = "—"
@@ -270,6 +272,7 @@ public enum AccountTerms {
         let capacity = useNextCapacity(entry, main: main, now: now)
         var notes: [String] = []
         if entry.notes.contains(codexSignInExpired) { notes.append(codexSignInExpired) }
+        if entry.notes.contains(chatGPTAgentPrompt) { notes.append(chatGPTAgentPrompt) }
         if entry.notes.contains(AccountCapacityState.stale.displayText) { notes.append(lastSeen) }
         if let reserve = entry.reserve, reserve > 0 {
             notes.append("keeping " + AccountNumbers.percentWithSign(reserve / 100) + " for your own use")

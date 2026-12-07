@@ -929,9 +929,18 @@ private extension UseNextRanking {
 @Test func useNextKeepsLaunchingUnderTheChatGPTPromptWhenNoOtherAccountCan() throws {
     let prompted = Fixture(name: "prompted", weeklyUsed: 10, resetHours: 20, chatGPTAgentPrompt: true)
     let empty = Fixture(name: "empty", weeklyUsed: 100, resetHours: 60, chatGPTAgentPrompt: false)
-    let fallback = ranking([prompted, empty])
+    let view = overview([prompted, empty])
+    let fallback = view.useNextRanking(provider: .openAI)
     #expect(fallback.useNextAccountID == prompted.id)
-    #expect(try #require(fallback.entries.first).notes.contains(UseNextRanking.chatGPTPromptNote))
+    #expect(AccountTerms.useNextReason(fallback, overview: view)?.contains(AccountTerms.chatGPTAgentPrompt) == true)
+}
+
+@Test func staleReadingsStillKeepLaunchesOffTheChatGPTPrompt() {
+    let stale = { (name: String, hours: Double, prompt: Bool) in
+        Fixture(name: name, weeklyUsed: 10, resetHours: hours, readState: .stale, observedAgo: 20 * 60, chatGPTAgentPrompt: prompt)
+    }
+    let order = ranking([stale("prompted", 20, true), stale("plain", 60, false)]).launchOrder
+    #expect(order.first == stale("plain", 60, false).id && !order.contains(stale("prompted", 20, true).id))
 }
 
 // Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
