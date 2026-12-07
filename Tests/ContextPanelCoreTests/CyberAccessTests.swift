@@ -13,6 +13,18 @@ private func json(_ text: String) -> Data { Data(text.utf8) }
     #expect(CodexCyberAccessParser.cyberAccess(from: json("not json")) == nil)
 }
 
+@Test func codexAgentPromptComesFromTheDefaultListedModel() {
+    let models = { (first: String, hidden: String) in
+        json(#"{"models":[{"slug":"older","priority":2,"model_messages":{"instructions_template":"You are Codex, an agent"}},"#
+            + #"{"slug":"default","priority":1,"model_messages":{"instructions_template":"\#(first)"}},"#
+            + #"{"slug":"review","priority":0,"visibility":"hide","model_messages":{"instructions_template":"\#(hidden)"}}]}"#)
+    }
+    #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: models("You are ChatGPT, an agent", "You are Codex")) == true)
+    #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: models("You are Codex, an agent", "You are ChatGPT")) == false)
+    #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: json(#"{"models":[{"slug":"a","priority":1}]}"#)) == nil)
+    #expect(CodexAgentPromptParser.chatGPTAgentPrompt(from: json("not json")) == nil)
+}
+
 @Test func claudeCyberAccessComesFromAListedMythosModel() {
     #expect(ClaudeCyberAccessParser.cyberAccess(from: json(#"{"data":[{"id":"claude-opus-5-5"},{"id":"claude-mythos-5-2"}]}"#)) == true)
     #expect(ClaudeCyberAccessParser.cyberAccess(from: json(#"{"data":[{"id":"claude-opus-5-5"}]}"#)) == false)
@@ -30,11 +42,11 @@ private final class PathRoutingHTTPClient: ConnectorHTTPClient, @unchecked Senda
     }
 }
 
-@Test func codexRefreshRecordsCyberAccessFromCodexModels() async throws {
+@Test func codexRefreshRecordsCyberAccessAndAgentPromptFromCodexModels() async throws {
     let auth = Data(#"{"tokens":{"access_token":"token-secret","account_id":"account-a"}}"#.utf8)
     let http = PathRoutingHTTPClient([
         "/backend-api/wham/usage": #"{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":604800,"reset_at":1800300000}}}"#,
-        "/backend-api/codex/models": #"{"models":[{"slug":"gpt-daybreak-blue-latest","available_access_programs":{"cyber":["daybreak_blue"]}}]}"#,
+        "/backend-api/codex/models": #"{"models":[{"slug":"gpt-daybreak-blue-latest","priority":1,"available_access_programs":{"cyber":["daybreak_blue"]},"model_messages":{"instructions_template":"You are ChatGPT, an agent"}}]}"#,
     ])
     let connector = CodexRateLimitConnector(
         accounts: [CodexAccountConfiguration(authPath: "/tmp/openai.json", accountName: "OpenAI",
@@ -44,6 +56,8 @@ private final class PathRoutingHTTPClient: ConnectorHTTPClient, @unchecked Senda
     let result = await connector.refresh(now: Date(timeIntervalSince1970: 1_800_000_000))
 
     #expect(result.reports.map(\.cyberAccess) == [true])
+    #expect(result.reports.map(\.chatGPTAgentPrompt) == [true])
+    #expect(http.requests.filter { $0.url.path == "/backend-api/codex/models" }.count == 1)
     #expect(http.requests.first { $0.url.path == "/backend-api/codex/models" }?.headers["Authorization"] == "Bearer token-secret")
 }
 
@@ -72,20 +86,22 @@ private final class CyberStubCredentialStore: ProviderCredentialStoring, @unchec
     func save(_ data: Data, accountID: String) throws { storage[accountID] = data }
 }
 
-@Test func aReadingWithoutCyberAccessKeepsTheLastAnswer() throws {
+@Test func aReadingWithoutModelAccessKeepsTheLastAnswer() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = JSONSnapshotStore(rootDirectory: root)
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    let reading = { (cyberAccess: Bool?, at: Date) in
+    let reading = { (access: Bool?, at: Date) in
         ConnectorRefreshResult(generatedAt: at, reports: [ProviderConnectorReport(provider: .anthropic, accountID: "a",
             accountName: "A", generatedAt: at, limits: [UsageLimit(provider: .anthropic, accountID: "a", accountName: "A",
                 label: "Weekly", windowLabel: "Weekly", unit: .percent, used: 10, limit: 100,
-                resetsAt: at.addingTimeInterval(3_600), lastUpdatedAt: at)], cyberAccess: cyberAccess)])
+                resetsAt: at.addingTimeInterval(3_600), lastUpdatedAt: at)], cyberAccess: access, chatGPTAgentPrompt: access)])
     }
     try store.saveMerged(refreshResult: reading(true, now), savedAt: now)
     try store.saveMerged(refreshResult: reading(nil, now.addingTimeInterval(60)), savedAt: now.addingTimeInterval(60))
     #expect(try store.loadCurrent().snapshot?.reports.map(\.cyberAccess) == [true])
+    #expect(try store.loadCurrent().snapshot?.reports.map(\.chatGPTAgentPrompt) == [true])
     try store.saveMerged(refreshResult: reading(false, now.addingTimeInterval(120)), savedAt: now.addingTimeInterval(120))
     #expect(try store.loadCurrent().snapshot?.reports.map(\.cyberAccess) == [false])
+    #expect(try store.loadCurrent().snapshot?.reports.map(\.chatGPTAgentPrompt) == [false])
 }

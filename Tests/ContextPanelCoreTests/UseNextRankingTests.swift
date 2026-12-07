@@ -36,6 +36,7 @@ private struct Fixture {
     var onCredits = false
     var codexPlan: String? = "pro"
     var cyberAccess: Bool? = nil
+    var chatGPTAgentPrompt: Bool? = nil
 
     var family: String { provider == .openAI ? "Codex" : provider == .anthropic ? "Claude" : "Gemini" }
     var id: String { AccountDisplayMetadata.safeID(provider, name) }
@@ -66,7 +67,8 @@ private struct Fixture {
             availableCount: bankedExpiryHours.count, observedAt: observed, coverage: bankedCountOnly ? .countOnly : .complete,
             knownExpiries: bankedExpiryHours.map { now.addingTimeInterval($0 * hour) }, unrecognizedKindCount: unrecognizedResets, generalWeeklyOnly: unrecognizedResets == 0)
         return StoredProviderReport(provider: provider, accountID: name, configuredAccountID: name, accountName: name,
-                                    generatedAt: observed, resetCredits: banked, cyberAccess: cyberAccess, status: signInExpired ? .failure : .healthy,
+                                    generatedAt: observed, resetCredits: banked, cyberAccess: cyberAccess,
+                                    chatGPTAgentPrompt: chatGPTAgentPrompt, status: signInExpired ? .failure : .healthy,
                                     accessState: signInExpired ? ProviderAccessState(kind: .signInExpired)
                                         : onCredits ? ProviderAccessState(kind: .paidFallbackActive) : .unknown, errorMessage: nil)
     }
@@ -909,6 +911,27 @@ private extension UseNextRanking {
     #expect(view.useNextRanking(provider: .openAI).useNextAccountID == sooner.id)
     #expect(view.cyberUseNextRanking(provider: .openAI)?.useNextAccountID == later.id)
     #expect(overview([sooner, unknown]).cyberUseNextRanking(provider: .openAI) == nil)
+}
+
+// #1223: workers under the ChatGPT agent prompt refused ordinary briefs.
+@Test func useNextSkipsAnAccountUnderTheChatGPTPromptUntilTheProviderStopsAssigningIt() throws {
+    var sooner = Fixture(name: "sooner", weeklyUsed: 10, resetHours: 20, chatGPTAgentPrompt: true)
+    let later = Fixture(name: "later", weeklyUsed: 10, resetHours: 60, chatGPTAgentPrompt: false)
+    let avoiding = ranking([sooner, later])
+    #expect(avoiding.useNextAccountID == later.id)
+    #expect(!avoiding.launchOrder.contains(sooner.id))
+    let held = try #require(avoiding.entries.first { $0.accountID == sooner.id })
+    #expect(!held.canLaunch && held.reason == UseNextRanking.chatGPTPromptAvoided)
+    sooner.chatGPTAgentPrompt = false
+    #expect(ranking([sooner, later]).useNextAccountID == sooner.id)
+}
+
+@Test func useNextKeepsLaunchingUnderTheChatGPTPromptWhenNoOtherAccountCan() throws {
+    let prompted = Fixture(name: "prompted", weeklyUsed: 10, resetHours: 20, chatGPTAgentPrompt: true)
+    let empty = Fixture(name: "empty", weeklyUsed: 100, resetHours: 60, chatGPTAgentPrompt: false)
+    let fallback = ranking([prompted, empty])
+    #expect(fallback.useNextAccountID == prompted.id)
+    #expect(try #require(fallback.entries.first).notes.contains(UseNextRanking.chatGPTPromptNote))
 }
 
 // Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
