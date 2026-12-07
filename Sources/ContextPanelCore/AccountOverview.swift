@@ -89,8 +89,6 @@ public struct AccountOverview: Equatable, Sendable {
         public var spendsUsageCredits: Bool = false
         /// The provider lists a cyber access program for this login; nil when unknown.
         public var cyberAccess: Bool? = nil
-        /// Codex starts this login's sessions with the ChatGPT agent prompt (#1223); nil when unknown.
-        public var chatGPTAgentPrompt: Bool? = nil
         public var id: String { metadata.id }
         var capacityWindows: [Window] { windows.filter(\.isAccountCapacityLimit) }
         var hasKnownCapacity: Bool {
@@ -250,8 +248,7 @@ public struct AccountOverview: Equatable, Sendable {
             return Account(metadata: account.metadata, state: known ? .available : .unknown,
                 windows: windows, bankedResets: account.bankedResets,
                 bankedState: account.bankedState, observedAt: account.observedAt,
-                providerPlan: account.providerPlan, resetAssessment: account.resetAssessment, cyberAccess: account.cyberAccess,
-                chatGPTAgentPrompt: account.chatGPTAgentPrompt)
+                providerPlan: account.providerPlan, resetAssessment: account.resetAssessment, cyberAccess: account.cyberAccess)
         }
         return AccountOverview(accounts: replay, deadlines: deadlines, rankedAt: observed, launchEvidence: launchEvidence,
                                rankings: Self.makeRankings(accounts: replay, evidence: launchEvidence, now: observed))
@@ -344,7 +341,6 @@ public struct AccountOverview: Equatable, Sendable {
             account.isCodexSignInExpired = entry.provider == .openAI && report?.accessState.kind == .signInExpired
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
             account.cyberAccess = report?.cyberAccess
-            account.chatGPTAgentPrompt = report?.chatGPTAgentPrompt
             return account
         }
         allRankings = Self.makeRankings(accounts: allAccounts, evidence: launchEvidence, now: now)

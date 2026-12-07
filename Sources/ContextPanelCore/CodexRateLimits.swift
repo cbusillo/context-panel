@@ -469,7 +469,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
                 observedAt: now
             )
             let availability = await modelAvailability(for: account, auth: auth, usageData: data)
-            let models = await codexModels(for: account, auth: auth)
+            let cyberAccess = await cyberAccess(for: account, auth: auth)
             let snapshots = try CodexUsagePayloadParser.snapshots(from: data, modelAvailability: availability)
             let observedAccountID = localAccountID
             let limits = snapshots.flatMap { snapshot in
@@ -492,9 +492,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
                 usageCredits: snapshots.first?.credits.map {
                     ProviderUsageCreditSummary(hasCredits: $0.hasCredits, unlimited: $0.unlimited, balance: $0.balance.flatMap(Double.init))
                 },
-                cyberAccess: models.flatMap(CodexCyberAccessParser.cyberAccess(from:)),
-                // A read that names no prompt clears the flag; only a failed read keeps the last answer.
-                chatGPTAgentPrompt: models.map { CodexAgentPromptParser.chatGPTAgentPrompt(from: $0) ?? false },
+                cyberAccess: cyberAccess,
                 accessState: snapshots.first?.creditBackedAccess ?? .unknown,
                 legacyAccountID: legacyLocalAccountID,
                 sharedAccountIdentity: identity,
@@ -631,13 +629,12 @@ public struct CodexRateLimitConnector: ProviderConnector {
         return try CodexModelAvailabilityParser.availability(from: response.data)
     }
 
-    /// The Codex model list: cyber access and each model's agent prompt come from the same read.
-    private func codexModels(for account: CodexAccountConfiguration, auth: CodexAuthTokens) async -> Data? {
+    private func cyberAccess(for account: CodexAccountConfiguration, auth: CodexAuthTokens) async -> Bool? {
         guard let endpoint = account.cyberAccessEndpoint,
               let response = try? await httpClient.data(for: ConnectorHTTPRequest(
                   url: endpoint, method: "GET", headers: authorizedHeaders(auth: auth))),
               (200..<300).contains(response.statusCode) else { return nil }
-        return response.data
+        return CodexCyberAccessParser.cyberAccess(from: response.data)
     }
 
     private func fetchResetCreditDetails(endpoint: URL, auth: CodexAuthTokens) async throws -> Data {
