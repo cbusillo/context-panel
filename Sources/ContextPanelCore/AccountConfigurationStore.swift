@@ -43,7 +43,8 @@ public struct LocalProviderAccountConfiguration: Codable, Equatable, Identifiabl
     public var codexQuotaPath: String?
     /// Independent of collection. Missing values preserve older setup until edited.
     public var showInWidgets: Bool?
-    public var useLast: Bool?
+    /// Nil is Normal.
+    public var agentUse: AgentUse?
     public var restorationRequestedAt: Date?
 
     public init(
@@ -58,7 +59,7 @@ public struct LocalProviderAccountConfiguration: Codable, Equatable, Identifiabl
         accountAliases: [String: String]? = nil,
         codexQuotaPath: String? = nil,
         showInWidgets: Bool? = nil,
-        useLast: Bool? = nil,
+        agentUse: AgentUse? = nil,
         restorationRequestedAt: Date? = nil
     ) {
         self.id = id
@@ -72,7 +73,7 @@ public struct LocalProviderAccountConfiguration: Codable, Equatable, Identifiabl
         self.accountAliases = accountAliases
         self.codexQuotaPath = codexQuotaPath
         self.showInWidgets = showInWidgets
-        self.useLast = useLast
+        self.agentUse = agentUse
         self.restorationRequestedAt = restorationRequestedAt
     }
 
@@ -171,13 +172,21 @@ public struct AccountConfigurationDocument: Codable, Equatable, Sendable {
         usageCreditExpiries = expiries.isEmpty ? nil : expiries
     }
 
+    private struct LegacyAgentUse: Decodable { let useLast: Bool? }
+
     enum CodingKeys: String, CodingKey { case schemaVersion, updatedAt, accounts, removedAccountIDs, removedDisplayIDs, pendingRemovedDisplayIDs, removalUserScope, publisherID, membershipIdentityVersion, removedDisplayDates, restoredDisplayDates, usageCreditExpiries }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
-        accounts = try container.decode([LocalProviderAccountConfiguration].self, forKey: .accounts)
+        var accounts = try container.decode([LocalProviderAccountConfiguration].self, forKey: .accounts)
+        // Settings saved before #1226 marked Last with useLast; only agentUse is written back.
+        let legacy = try container.decode([LegacyAgentUse].self, forKey: .accounts)
+        for index in accounts.indices where accounts[index].agentUse == nil && legacy[index].useLast == true {
+            accounts[index].agentUse = .last
+        }
+        self.accounts = accounts
         removedAccountIDs = try container.decodeIfPresent([String].self, forKey: .removedAccountIDs) ?? []
         removedDisplayIDs = try container.decodeIfPresent([String].self, forKey: .removedDisplayIDs)
         pendingRemovedDisplayIDs = try container.decodeIfPresent([String].self, forKey: .pendingRemovedDisplayIDs)
@@ -682,19 +691,19 @@ public extension LocalProviderAccountConfiguration {
 }
 
 public extension Array where Element == LocalProviderAccountConfiguration {
-    /// At most one use-last account per provider (#791): marking one moves the mark from the provider's other
-    /// accounts. Returns the notice the panel shows when a mark moved.
+    /// At most one Last account per provider (#791): choosing Last moves it from the provider's other
+    /// accounts, which become Normal. Returns the notice the panel shows when Last moved.
     @discardableResult
-    mutating func setUseLast(_ accountID: String, _ useLast: Bool, reports: [StoredProviderReport] = []) -> String? {
+    mutating func setAgentUse(_ accountID: String, _ agentUse: AgentUse, reports: [StoredProviderReport] = []) -> String? {
         guard let index = firstIndex(where: { $0.id == accountID }) else { return nil }
         var previous: [String] = []
-        if useLast {
-            for other in indices where other != index && self[other].provider == self[index].provider && self[other].useLast == true {
+        if agentUse == .last {
+            for other in indices where other != index && self[other].provider == self[index].provider && self[other].agentUse == .last {
                 previous.append(self[other].presentedName(reports: reports))
-                self[other].useLast = false
+                self[other].agentUse = nil
             }
         }
-        self[index].useLast = useLast
-        return previous.isEmpty ? nil : "Use last moved from \(previous.joined(separator: ", ")) to \(self[index].presentedName(reports: reports))"
+        self[index].agentUse = agentUse == .normal ? nil : agentUse
+        return previous.isEmpty ? nil : "Last moved from \(previous.joined(separator: ", ")) to \(self[index].presentedName(reports: reports))"
     }
 }

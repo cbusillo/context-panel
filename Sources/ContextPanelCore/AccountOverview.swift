@@ -1,5 +1,15 @@
 import Foundation
 
+/// Whether Use next may pick an account for agent launches (#1226).
+public enum AgentUse: String, Codable, Equatable, Sendable, CaseIterable {
+    /// Ranked like any other account.
+    case normal
+    /// Held for the Director's own use: agents get it only when the provider's other accounts run out.
+    case last
+    /// Never picked for agents; its quota still counts in the provider forecast.
+    case never
+}
+
 /// Display metadata only. Credentials, paths and provider-derived names never enter this payload.
 public struct AccountDisplayMetadata: Codable, Equatable, Sendable {
     public let id: String
@@ -8,12 +18,13 @@ public struct AccountDisplayMetadata: Codable, Equatable, Sendable {
     public let label: String
     public let isEnabled: Bool
     public let showInWidgets: Bool
-    public let useLast: Bool
+    public let agentUse: AgentUse
+    public var useLast: Bool { agentUse == .last }
     public let sourceConfigured: Bool
     public let readState: AccountCapacityState?
 
     public init(id: String, configurationID: String, provider: Provider, label: String,
-                isEnabled: Bool = true, showInWidgets: Bool = true, useLast: Bool = false,
+                isEnabled: Bool = true, showInWidgets: Bool = true, agentUse: AgentUse = .normal,
                 sourceConfigured: Bool = true, readState: AccountCapacityState? = nil) {
         self.id = id
         self.configurationID = configurationID
@@ -21,9 +32,43 @@ public struct AccountDisplayMetadata: Codable, Equatable, Sendable {
         self.label = ConnectorRedactor.safeErrorDescription(label, preservingTypedEmail: true)
         self.isEnabled = isEnabled
         self.showInWidgets = showInWidgets
-        self.useLast = useLast
+        self.agentUse = agentUse
         self.sourceConfigured = sourceConfigured
         self.readState = readState
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, configurationID, provider, label, isEnabled, showInWidgets, agentUse, useLast, sourceConfigured, readState
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        configurationID = try container.decode(String.self, forKey: .configurationID)
+        provider = try container.decode(Provider.self, forKey: .provider)
+        label = try container.decode(String.self, forKey: .label)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        showInWidgets = try container.decode(Bool.self, forKey: .showInWidgets)
+        // A Mac that predates agentUse sends only useLast.
+        agentUse = try container.decodeIfPresent(AgentUse.self, forKey: .agentUse)
+            ?? (try container.decodeIfPresent(Bool.self, forKey: .useLast) == true ? .last : .normal)
+        sourceConfigured = try container.decode(Bool.self, forKey: .sourceConfigured)
+        readState = try container.decodeIfPresent(AccountCapacityState.self, forKey: .readState)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(configurationID, forKey: .configurationID)
+        try container.encode(provider, forKey: .provider)
+        try container.encode(label, forKey: .label)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encode(showInWidgets, forKey: .showInWidgets)
+        try container.encode(agentUse, forKey: .agentUse)
+        // Temporary: companions built before agentUse require useLast (#1227).
+        try container.encode(useLast, forKey: .useLast)
+        try container.encode(sourceConfigured, forKey: .sourceConfigured)
+        try container.encodeIfPresent(readState, forKey: .readState)
     }
 
     public static func local(configuration: [LocalProviderAccountConfiguration], stored: StoredUsageSnapshot,
@@ -33,7 +78,7 @@ public struct AccountDisplayMetadata: Codable, Equatable, Sendable {
             guard let setup = configuration.first(where: { $0.id == row.configuredAccountID }) else { return nil }
             return Self(id: safeID(row.provider, row.id), configurationID: safeID(row.provider, row.configuredAccountID),
                         provider: row.provider, label: row.name, isEnabled: row.isEnabled,
-                        showInWidgets: setup.showInWidgets ?? setup.isEnabled, useLast: setup.useLast ?? false,
+                        showInWidgets: setup.showInWidgets ?? setup.isEnabled, agentUse: setup.agentUse ?? .normal,
                         sourceConfigured: setup.connectorKind != .codexRateLimits
                             || setup.codexQuotaPath != nil || setup.effectiveAuthPath != nil,
                         readState: row.state)

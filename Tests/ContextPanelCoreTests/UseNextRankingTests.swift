@@ -16,6 +16,7 @@ private struct Fixture {
     var resetHours: Double? = 100
     var burn: Double? = nil
     var useLast = false
+    var neverForAgents = false
     var isEnabled = true
     var showInWidgets = true
     var sourceConfigured = true
@@ -88,7 +89,7 @@ private func overview(_ fixtures: [Fixture], now: Date = rankNow, widgetsOnly: B
         reports: fixtures.map { $0.report(now: now) },
         metadata: fixtures.map { AccountDisplayMetadata(id: $0.id, configurationID: $0.id, provider: $0.provider,
                                                         label: $0.name, isEnabled: $0.isEnabled, showInWidgets: $0.showInWidgets,
-                                                        useLast: $0.useLast, sourceConfigured: $0.sourceConfigured, readState: $0.readState) },
+                                                        agentUse: $0.neverForAgents ? .never : $0.useLast ? .last : .normal, sourceConfigured: $0.sourceConfigured, readState: $0.readState) },
         now: now, widgetsOnly: widgetsOnly, accountBurnRates: Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.rates(now: now)) }),
         launchEvidence: evidence)
 }
@@ -594,15 +595,15 @@ private extension UseNextRanking {
 // 8. Marking a second use-last account moves the mark, with a notice.
 @Test func markingASecondUseLastAccountMovesTheMark() {
     var accounts = [
-        LocalProviderAccountConfiguration(id: "a", provider: .openAI, connectorKind: .codexRateLimits, displayName: "A", useLast: true),
+        LocalProviderAccountConfiguration(id: "a", provider: .openAI, connectorKind: .codexRateLimits, displayName: "A", agentUse: .last),
         LocalProviderAccountConfiguration(id: "b", provider: .openAI, connectorKind: .codexRateLimits, displayName: "B"),
-        LocalProviderAccountConfiguration(id: "c", provider: .anthropic, connectorKind: .claudeOAuthUsage, displayName: "C", useLast: true),
+        LocalProviderAccountConfiguration(id: "c", provider: .anthropic, connectorKind: .claudeOAuthUsage, displayName: "C", agentUse: .last),
     ]
-    let notice = accounts.setUseLast("b", true)
-    #expect(accounts.map { $0.useLast == true } == [false, true, true])
+    let notice = accounts.setAgentUse("b", .last)
+    #expect(accounts.map { $0.agentUse == .last } == [false, true, true])
     #expect(notice?.contains("A") == true && notice?.contains("B") == true)
-    #expect(accounts.setUseLast("b", false) == nil)
-    #expect(accounts.map { $0.useLast == true } == [false, false, true])
+    #expect(accounts.setAgentUse("b", .normal) == nil)
+    #expect(accounts.map { $0.agentUse == .last } == [false, false, true])
 }
 
 // 9. Claude at 4 points left on its 5-hour window: excluded until its 5-hour reset.
@@ -911,6 +912,22 @@ private extension UseNextRanking {
     #expect(overview([sooner, unknown]).cyberUseNextRanking(provider: .openAI) == nil)
 }
 
+// #1226: a Never account is never picked, keeps its quota in the forecast, and returns when set back.
+@Test func neverForAgentsAccountIsSkippedButStillCountsInTheForecast() throws {
+    var sooner = Fixture(name: "sooner", weeklyUsed: 10, resetHours: 20, burn: 0.5)
+    let later = Fixture(name: "later", weeklyUsed: 10, resetHours: 60, burn: 0.5)
+    let normal = ranking([sooner, later])
+    sooner.neverForAgents = true
+    let skipped = ranking([sooner, later])
+    #expect(normal.useNextAccountID == sooner.id)
+    #expect(skipped.useNextAccountID == later.id && !skipped.launchOrder.contains(sooner.id))
+    let entry = try #require(skipped.entries.first { $0.accountID == sooner.id })
+    #expect(!entry.canLaunch && entry.reason.hasPrefix(AccountTerms.notForAgents))
+    #expect(normal.forecast?.coverage != nil && skipped.forecast?.coverage == normal.forecast?.coverage)
+    sooner.neverForAgents = false
+    #expect(ranking([sooner, later]).useNextAccountID == sooner.id)
+}
+
 // Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
 @Test func useLastCushionHoldsItsUseWhileLaunchCostIsUnmeasured() throws {
     let personal = Fixture(name: "personal", weeklyUsed: 9, resetHours: 150, burn: 0.7, useLast: true)
@@ -959,7 +976,7 @@ private extension UseNextRanking {
     let b = Fixture(name: "personal-account", weeklyUsed: 99, resetHours: 80, useLast: true, bankedExpiryHours: [200])
     let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: [a, b].map {
         LocalProviderAccountConfiguration(id: $0.name, provider: .openAI, connectorKind: .codexRateLimits, displayName: $0.name,
-                                          authPath: "/not/read/\($0.name)", useLast: $0.useLast)
+                                          authPath: "/not/read/\($0.name)", agentUse: $0.useLast ? .last : nil)
     })
     let stored = StoredUsageSnapshot(savedAt: rankNow,
         snapshot: UsageSnapshot(generatedAt: rankNow, limits: [a, b].flatMap { $0.limits(now: rankNow) }),
@@ -1113,7 +1130,7 @@ func agentSnapshotAndPanelShareProviderResetPrompts(_ provider: Provider) throws
         let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
             LocalProviderAccountConfiguration(id: $0.name, provider: provider,
                 connectorKind: provider == .openAI ? .codexRateLimits : .claudeOAuthUsage, displayName: $0.name,
-                authPath: "/not/read/\($0.name)", useLast: $0.useLast)
+                authPath: "/not/read/\($0.name)", agentUse: $0.useLast ? .last : nil)
         })
         let stored = StoredUsageSnapshot(savedAt: rankNow,
             snapshot: UsageSnapshot(generatedAt: rankNow, limits: fixtures.flatMap { $0.limits(now: rankNow) }),
@@ -1200,7 +1217,7 @@ func knownResetExpiryPrecedesUnknownExpiry(_ provider: Provider) {
         let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
             LocalProviderAccountConfiguration(id: $0.name, provider: provider,
                 connectorKind: provider == .openAI ? .codexRateLimits : .claudeOAuthUsage, displayName: $0.name,
-                authPath: "/not/read/\($0.name)", showInWidgets: $0.showInWidgets, useLast: $0.useLast)
+                authPath: "/not/read/\($0.name)", showInWidgets: $0.showInWidgets, agentUse: $0.useLast ? .last : nil)
         }, publisherID: "test-publisher")
         let stored = StoredUsageSnapshot(savedAt: rankNow,
             snapshot: UsageSnapshot(generatedAt: rankNow, limits: fixtures.flatMap { $0.limits(now: rankNow) }),
@@ -1245,7 +1262,7 @@ func companionRankingMatchesMacExportWithLaunchHistory(verified: Bool, legacyRec
     }
     let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
         LocalProviderAccountConfiguration(id: $0.name, provider: .anthropic, connectorKind: .claudeOAuthUsage,
-            displayName: $0.name, useLast: $0.useLast)
+            displayName: $0.name, agentUse: $0.useLast ? .last : nil)
     })
     let configStore = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
     try configStore.save(configuration)

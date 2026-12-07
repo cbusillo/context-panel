@@ -63,7 +63,7 @@ enum ScreenshotFixture {
             let id = AccountDisplayMetadata.safeID(entry.provider, transported.companionAccountID)
             return AccountDisplayMetadata(id: id, configurationID: id,
                 provider: entry.provider, label: entry.label, isEnabled: entry.isEnabled,
-                showInWidgets: entry.showInWidgets, useLast: entry.useLast,
+                showInWidgets: entry.showInWidgets, agentUse: entry.agentUse,
                 sourceConfigured: entry.sourceConfigured, readState: entry.readState)
         }
         var rates: [String: [String: ObservedBurnRate]] = [:]
@@ -111,7 +111,7 @@ enum ScreenshotFixture {
                 generatedAt: date, resetCredits: credits, status: .healthy, errorMessage: nil))
             metadata.append(AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(row.1, id),
                 configurationID: AccountDisplayMetadata.safeID(row.1, id), provider: row.1, label: row.0,
-                useLast: index == 2))
+                agentUse: index == 2 ? .last : .normal))
         }
         return WidgetSnapshot(state: .ready, generatedAt: date, limits: limits, reports: reports,
             status: .healthy, message: "", accountDisplayMetadata: metadata, accountBurnRates: rates)

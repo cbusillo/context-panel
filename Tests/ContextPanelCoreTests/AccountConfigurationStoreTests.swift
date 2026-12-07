@@ -782,3 +782,24 @@ func retiredCustomSourceIsDisabledAndPreservedThroughSettingsSave(client: CodexC
     )
     #expect(connectors.isEmpty)
 }
+
+// #1226: settings saved with the old Use last flag load as Last, and only agentUse is written back.
+@Test func settingsSavedWithUseLastLoadAsLastAndSaveOnlyAgentUse() throws {
+    let url = try temporaryDirectory().appending(path: "accounts.json")
+    let store = AccountConfigurationStore(configurationURL: url)
+    var document = store.load(now: Date(timeIntervalSince1970: 0)).document
+    let id = try #require(document.accounts.first?.id)
+    document.accounts[0].agentUse = .last
+    try store.save(document)
+    let saved = try String(contentsOf: url, encoding: .utf8)
+    try saved.replacingOccurrences(of: #""agentUse" : "last""#, with: #""useLast" : true"#)
+        .replacingOccurrences(of: #""agentUse":"last""#, with: #""useLast":true"#)
+        .write(to: url, atomically: true, encoding: .utf8)
+    #expect(try String(contentsOf: url, encoding: .utf8).contains("useLast"))
+
+    let loaded = store.load(now: Date(timeIntervalSince1970: 0)).document
+    #expect(loaded.accounts.first { $0.id == id }?.agentUse == .last)
+    try store.save(loaded)
+    let rewritten = try String(contentsOf: url, encoding: .utf8)
+    #expect(rewritten.contains("agentUse") && !rewritten.contains("useLast"))
+}

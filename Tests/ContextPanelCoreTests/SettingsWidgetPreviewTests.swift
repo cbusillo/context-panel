@@ -10,7 +10,7 @@ import Testing
     let accountStore = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
     let configurations = [
         LocalProviderAccountConfiguration(id: "last", provider: .anthropic, connectorKind: .claudeOAuthUsage,
-            displayName: "Use last", useLast: true),
+            displayName: "Use last", agentUse: .last),
         LocalProviderAccountConfiguration(id: "next", provider: .anthropic, connectorKind: .claudeOAuthUsage,
             displayName: "Use next"),
         LocalProviderAccountConfiguration(id: "hidden", provider: .anthropic, connectorKind: .claudeOAuthUsage,

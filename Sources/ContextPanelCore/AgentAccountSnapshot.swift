@@ -131,7 +131,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public let label: String
         public let state: AccountCapacityState
         public let showInWidgets: Bool
-        public let useLast: Bool
+        public let agentUse: AgentUse
         public let remainingFraction: Double?
         public let limitingWindowID: String?
         public var limitingWindowLabel: String? { display?.tightestWindow }
@@ -148,7 +148,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         public var resetAssessment: ResetAssessment? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, configurationID, provider, label, state, showInWidgets, useLast, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, cyberAccess, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
+            case id, configurationID, provider, label, state, showInWidgets, agentUse, remainingFraction, limitingWindowID, limitingWindowLabel, observedAt, windows, usageCredits, cyberAccess, bankedResets, display, sharedAccountIdentity, primaryAccountID, accountIdentityStatus, resetAssessment
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -159,7 +159,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             try container.encode(label, forKey: .label)
             try container.encode(state, forKey: .state)
             try container.encode(showInWidgets, forKey: .showInWidgets)
-            try container.encode(useLast, forKey: .useLast)
+            try container.encode(agentUse, forKey: .agentUse)
             try container.encode(remainingFraction, forKey: .remainingFraction)
             try container.encode(limitingWindowID, forKey: .limitingWindowID)
             try container.encode(limitingWindowLabel, forKey: .limitingWindowLabel)
@@ -404,7 +404,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                 let limits = canonical.limits.filter { AccountDisplayMetadata.safeID($0.provider, $0.accountID) == account.id && $0.provider == account.metadata.provider }
                 return Account(id: account.id, configurationID: account.metadata.configurationID,
                     provider: account.metadata.provider, label: ConnectorRedactor.safeErrorDescription(account.metadata.label, preservingTypedEmail: true), state: account.state,
-                    showInWidgets: account.metadata.showInWidgets, useLast: account.metadata.useLast,
+                    showInWidgets: account.metadata.showInWidgets, agentUse: account.metadata.agentUse,
                     remainingFraction: account.remainingFraction, limitingWindowID: account.limitingWindow?.id,
                     observedAt: account.observedAt, windows: limits.map { limit in
                         let id = AccountDisplayMetadata.safeID(limit.provider, limit.id)
@@ -454,7 +454,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                 label: ConnectorRedactor.safeErrorDescription(row.name, preservingTypedEmail: true),
                 state: shared?.state ?? row.state,
                 showInWidgets: shared?.metadata.showInWidgets ?? row.isEnabled,
-                useLast: shared?.metadata.useLast ?? false,
+                agentUse: shared?.metadata.agentUse ?? .normal,
                 remainingFraction: shared?.remainingFraction,
                 limitingWindowID: shared?.limitingWindow?.id,
                 observedAt: row.limits.compactMap(\.lastUpdatedAt).min() ?? row.report?.generatedAt,

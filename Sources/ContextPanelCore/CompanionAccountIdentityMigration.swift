@@ -86,7 +86,7 @@ public extension CompanionSyncDocument {
                     && ($0.reusableIdentity?.userScope == nil || $0.reusableIdentity?.userScope == cloudKitUserScope) }) {
                     return AccountDisplayMetadata(id: AccountDisplayMetadata.safeID(entry.provider, mapping.replacementAccountID),
                         configurationID: entry.configurationID, provider: entry.provider, label: entry.label,
-                        isEnabled: entry.isEnabled, showInWidgets: entry.showInWidgets, useLast: entry.useLast,
+                        isEnabled: entry.isEnabled, showInWidgets: entry.showInWidgets, agentUse: entry.agentUse,
                         sourceConfigured: entry.sourceConfigured, readState: entry.readState)
                 }
                 return retiredDisplayIDs.contains(entry.id) ? nil : entry

@@ -269,10 +269,10 @@ func accountCapacityUsesAppFreshnessBoundary(ageFraction: Double) throws {
     var second = capacityConfiguration("d", provider: .anthropic)
     first.displayName = ""
     second.displayName = ""
-    first.useLast = true
+    first.agentUse = .last
     var accounts = [first, second]
     let reports = ["c", "d"].map { StoredProviderReport(provider: .anthropic, accountID: $0, configuredAccountID: $0,
         accountName: "\($0)@example.test", generatedAt: capacityNow, status: .healthy, errorMessage: nil) }
-    let notice = accounts.setUseLast("d", true, reports: reports) ?? ""
+    let notice = accounts.setAgentUse("d", .last, reports: reports) ?? ""
     #expect(notice.contains("c@example.test") && notice.contains("d@example.test"))
 }

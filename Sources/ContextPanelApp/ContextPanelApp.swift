@@ -621,15 +621,17 @@ struct SettingsPane: View {
                             ))
                             .toggleStyle(.checkbox)
                             .fixedSize()
-                            Toggle(AccountTerms.useLast, isOn: Binding(
-                                get: { account.useLast ?? false },
-                                set: { model.setUseLast(account.id, useLast: $0, reports: appModel.storedSnapshot?.reports ?? []); appModel.loadSnapshot(reloadWidgetTimelines: false) }
-                            ))
-                            .toggleStyle(.checkbox)
+                            Picker(AccountTerms.forAgents, selection: Binding(
+                                get: { account.agentUse ?? .normal },
+                                set: { model.setAgentUse(account.id, $0, reports: appModel.storedSnapshot?.reports ?? []); appModel.loadSnapshot(reloadWidgetTimelines: false) }
+                            )) {
+                                ForEach(AgentUse.allCases, id: \.self) { Text(AccountTerms.agentUse($0)).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
                             .fixedSize()
                             Spacer(minLength: 0)
                         }
-                        if let notice = model.useLastNotice, notice.accountID == account.id {
+                        if let notice = model.agentUseNotice, notice.accountID == account.id {
                             Text(notice.text)
                                 .font(.system(size: 11))
                                 .foregroundStyle(CPTheme.tertiaryText)
@@ -1571,7 +1573,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     /// Usage-credit expiry days entered here, by provider (#1099).
     @Published private(set) var usageCreditExpiries: [Provider: Date] = [:]
     /// Shown under the account whose Use last mark was just moved to it.
-    @Published private(set) var useLastNotice: (accountID: String, text: String)?
+    @Published private(set) var agentUseNotice: (accountID: String, text: String)?
     @Published private(set) var widgetPreferences: WidgetDisplayPreferences = .defaultPreferences
     @Published private(set) var backgroundRefreshSettings: BackgroundRefreshSettings = .defaultSettings
     @Published private(set) var isRemovingAccount = false
@@ -2387,10 +2389,10 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         // Preserve legacy paused accounts; active accounts keep collecting when hidden.
         saveAccounts()
     }
-    func setUseLast(_ accountID: String, useLast: Bool, reports: [StoredProviderReport]) {
+    func setAgentUse(_ accountID: String, _ agentUse: AgentUse, reports: [StoredProviderReport]) {
         guard !isRemovingAccount, accounts.contains(where: { $0.id == accountID }) else { return }
-        let notice = accounts.setUseLast(accountID, useLast, reports: reports)
-        useLastNotice = notice.map { (accountID, $0) }
+        let notice = accounts.setAgentUse(accountID, agentUse, reports: reports)
+        agentUseNotice = notice.map { (accountID, $0) }
         saveAccounts()
     }
     func setAccount(_ accountID: String, isEnabled: Bool) {

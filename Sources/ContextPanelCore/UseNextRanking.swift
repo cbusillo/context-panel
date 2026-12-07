@@ -375,7 +375,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let hours = max(minimumHours, refill.timeIntervalSince(now) / 3_600)
             let reserve: Double? = if row.metadata.useLast && !multipleUseLast {
                 rows.contains { $0.id != row.id && $0.metadata.isEnabled && $0.metadata.sourceConfigured
-                    && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }
+                    && $0.metadata.agentUse != .never && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }
                     ? min(remaining, max(useLastFloor, (personal ?? 0) * hours)) : 0
             } else { nil }
             var notes = row.windows.filter { window in
@@ -416,7 +416,9 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 $0.metadata.isEnabled && $0.metadata.sourceConfigured && $0.state != .notConnected
             }.count, now: now)
         var cumulative = 0.0
-        let currentPlans = plans.filter { $0.gatedUntil == nil }
+        // Never accounts keep their quota in the forecast but take no launches (#1226).
+        let forAgents = { (plan: SpendPlan) in plan.row.metadata.agentUse != .never }
+        let currentPlans = plans.filter { $0.gatedUntil == nil && forAgents($0) }
         let expiryPace = ProviderPaceForecast.expiryPace(currentPlans.filter { !$0.spendingCredits }, now: now)
         let requiredPace = currentPlans.reduce(expiryPace) { required, plan in
             let held = protectedExpiry == nil ? plan.reserve ?? 0 : 0
@@ -433,18 +435,20 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let isHeld = plan.remaining > 0 && available <= 0
             let creditOnly = plan.spendingCredits
             let planQuotaElsewhere = creditOnly && plans.contains {
-                !$0.spendingCredits && $0.gatedUntil == nil
+                !$0.spendingCredits && $0.gatedUntil == nil && forAgents($0)
                     && $0.remaining > ($0.reserve ?? 0) && $0.deadline <= plan.deadline
             }
             let room = plan.spendingCredits ? Entry.creditLaunchRoom : min(available, plan.shortRoomPoints ?? available)
-            let eligible = !isHeld && !planQuotaElsewhere
+            let notForAgents = !forAgents(plan)
+            let eligible = !isHeld && !planQuotaElsewhere && !notForAgents
             let feasible = plan.feasiblePointsPerHour(now: now)
             let targetUnknown = creditOnly && plan.creditPoints == nil
             let target = eligible && !targetUnknown ? min(unallocated, feasible ?? unallocated) : 0
             unallocated -= target
             let projectedZero = !creditOnly && target > 0 && held == 0 ? now.addingTimeInterval(plan.remaining / target * 3_600) : nil
             let zero = projectedZero.flatMap { $0 <= plan.targetDeadline ? $0 : nil }
-            var reason = isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
+            var reason = notForAgents ? AccountTerms.notForAgents + "."
+                : isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
                 : planQuotaElsewhere ? "Plan quota that expires sooner goes first."
                 : creditOnly && plan.credits?.expiresAt == nil ? plan.remaining <= 0
                     ? "Plan quota used up; credits keep it working after quota with known deadlines."
