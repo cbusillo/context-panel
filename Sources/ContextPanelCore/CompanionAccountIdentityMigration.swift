@@ -63,7 +63,8 @@ public extension CompanionSyncDocument {
                 if let mapping = alias(status.provider, status.companionAccountID), let identity = mapping.reusableIdentity {
                     let report = StoredProviderReport(provider: status.provider, accountID: mapping.replacementAccountID,
                         configuredAccountID: mapping.replacementAccountID, accountName: status.accountName,
-                        generatedAt: status.generatedAt, resetCredits: status.resetCredits, cyberAccess: status.cyberAccess, status: status.status,
+                        generatedAt: status.generatedAt, resetCredits: status.resetCredits, cyberAccess: status.cyberAccess,
+                        chatGPTAgentPrompt: status.chatGPTAgentPrompt, status: status.status,
                         accessState: status.accessState, errorMessage: nil, sharedAccountIdentity: identity)
                     return CompanionProviderStatus(report: report)
                 }
