@@ -95,7 +95,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
     public let cyberAccess: Bool?
-    public let chatGPTAgentPrompt: Bool?
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let errorMessage: String?
@@ -112,7 +111,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         case resetCredits
         case usageCredits
         case cyberAccess
-        case chatGPTAgentPrompt
         case status
         case accessState
         case errorMessage
@@ -130,7 +128,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
         cyberAccess: Bool? = nil,
-        chatGPTAgentPrompt: Bool? = nil,
         status: UsageStatus,
         accessState: ProviderAccessState = .unknown,
         errorMessage: String?,
@@ -146,7 +143,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
         self.cyberAccess = cyberAccess
-        self.chatGPTAgentPrompt = chatGPTAgentPrompt
         self.status = status
         self.accessState = accessState.retainingCurrentProviderObservation(for: status)
         self.errorMessage = errorMessage.map(ConnectorRedactor.safeErrorDescription)
@@ -165,7 +161,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
         usageCredits = try container.decodeIfPresent(ProviderUsageCreditSummary.self, forKey: .usageCredits)
         cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
-        chatGPTAgentPrompt = try container.decodeIfPresent(Bool.self, forKey: .chatGPTAgentPrompt)
         status = try container.decode(UsageStatus.self, forKey: .status)
         accessState = try container.decodeIfPresent(ProviderAccessState.self, forKey: .accessState)?
             .retainingCurrentProviderObservation(for: status) ?? .unknown
@@ -188,7 +183,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: report.resetCredits,
             usageCredits: report.usageCredits,
             cyberAccess: report.cyberAccess,
-            chatGPTAgentPrompt: report.chatGPTAgentPrompt,
             status: report.status,
             accessState: report.accessState,
             errorMessage: report.errorMessage,
@@ -208,7 +202,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
-            chatGPTAgentPrompt: chatGPTAgentPrompt,
             status: replacementStatus,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -228,7 +221,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
-            chatGPTAgentPrompt: chatGPTAgentPrompt,
             status: status,
             accessState: replacementAccessState,
             errorMessage: errorMessage,
@@ -248,7 +240,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: replacementUsageCredits,
             cyberAccess: cyberAccess,
-            chatGPTAgentPrompt: chatGPTAgentPrompt,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -258,7 +249,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         )
     }
 
-    func withModelAccess(cyberAccess replacementCyberAccess: Bool?, chatGPTAgentPrompt replacementPrompt: Bool?) -> StoredProviderReport {
+    func withCyberAccess(_ replacementCyberAccess: Bool?) -> StoredProviderReport {
         StoredProviderReport(
             provider: provider,
             accountID: accountID,
@@ -268,7 +259,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: replacementCyberAccess,
-            chatGPTAgentPrompt: replacementPrompt,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -288,7 +278,6 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: replacementResetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
-            chatGPTAgentPrompt: chatGPTAgentPrompt,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -1019,7 +1008,7 @@ public struct JSONSnapshotStore: Sendable {
                 storedReport = StoredProviderReport(provider: storedReport.provider, accountID: storedReport.accountID,
                     configuredAccountID: storedReport.configuredAccountID, accountName: storedReport.accountName,
                     generatedAt: storedReport.generatedAt, resetCredits: storedReport.resetCredits, usageCredits: storedReport.usageCredits,
-                    cyberAccess: storedReport.cyberAccess, chatGPTAgentPrompt: storedReport.chatGPTAgentPrompt,
+                    cyberAccess: storedReport.cyberAccess,
                     status: storedReport.status, accessState: storedReport.accessState, errorMessage: storedReport.errorMessage,
                     legacyAccountID: storedReport.legacyAccountID ?? prior.legacyAccountID, sharedAccountIdentity: prior.sharedAccountIdentity)
             }
@@ -1028,11 +1017,8 @@ public struct JSONSnapshotStore: Sendable {
                 .reduce(nil as ProviderResetCreditSummary?, ProviderResetCreditSummary.preferred) {
                 storedReport = storedReport.withResetCredits(previousResetCredits.presented(at: savedAt))
             }
-            // A failed model-list read keeps what the last successful one said.
-            if report.cyberAccess == nil || report.chatGPTAgentPrompt == nil {
-                storedReport = storedReport.withModelAccess(
-                    cyberAccess: report.cyberAccess ?? previous.lazy.compactMap(\.cyberAccess).first,
-                    chatGPTAgentPrompt: report.chatGPTAgentPrompt ?? previous.lazy.compactMap(\.chatGPTAgentPrompt).first)
+            if report.cyberAccess == nil, let previousCyberAccess = previous.lazy.compactMap(\.cyberAccess).first {
+                storedReport = storedReport.withCyberAccess(previousCyberAccess)
             }
             // A failed read keeps its last limits, so it keeps the usage credits read with them.
             if report.status == .failure, report.limits.isEmpty, report.usageCredits == nil,

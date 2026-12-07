@@ -691,7 +691,6 @@ private extension StoredProviderReport {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             cyberAccess: cyberAccess,
-            chatGPTAgentPrompt: chatGPTAgentPrompt,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage
