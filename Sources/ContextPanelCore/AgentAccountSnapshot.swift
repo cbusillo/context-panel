@@ -342,9 +342,11 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                 publisherID: configuration.publisherID, remote: sharedDocument, accountIntentDocument: configuration,
                 now: now, rates: rates, launchEvidence: localEvidence)
         } else { nil }
-        let overview = canonical?.accountOverview(now: now, maximumAge: SnapshotFreshness.appMaximumAge)
+        // Agents never see accounts set to For agents: Never: not in the ranking, the account list or the quota guide (#1234).
+        let agentConfiguration = configuration.accounts.filter { $0.agentUse != .never }
+        let overview = canonical?.accountOverview(now: now, agentsOnly: true, maximumAge: SnapshotFreshness.appMaximumAge)
             ?? AccountOverview(snapshot: stored.snapshot, reports: stored.reports,
-                metadata: AccountDisplayMetadata.local(configuration: configuration.accounts, stored: stored, now: now), now: now,
+                metadata: AccountDisplayMetadata.local(configuration: agentConfiguration, stored: stored, now: now), now: now,
                 accountBurnRates: rates, launchEvidence: localEvidence)
         let readings = history + [stored]
         // History rows resolve to the IDs this snapshot publishes, through the same key shared presentation uses.
@@ -433,7 +435,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             }
             return
         }
-        accounts = AccountCapacity.rows(configuration: configuration.accounts,
+        accounts = AccountCapacity.rows(configuration: agentConfiguration,
             snapshot: presented, reports: stored.reports, now: now).map { row in
             let shared = overview.accounts.first { $0.id == AccountDisplayMetadata.safeID(row.provider, row.id) }
             let current = [.available, .closeToLimit, .limited].contains(shared?.state ?? row.state)
