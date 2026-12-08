@@ -891,6 +891,19 @@ private extension UseNextRanking {
     #expect(room.line.contains("only the Director applies it"))
 }
 
+// #1241: a measured pace with unmeasured credit spend names that reason and still reports this week's room.
+@Test func unknownOutlookFromUnmeasuredCreditsSaysWhyAndKeepsTheNearTermRoom() throws {
+    let account = Fixture(name: "credited", weeklyUsed: 18, resetHours: 101, burn: 0.67)
+    let credits = UseNextEvidence(credits: [account.id: UsageCreditCapacity(available: true, runwayHours: nil,
+        expiresAt: rankNow.addingTimeInterval(23 * 24 * hour), observedAt: rankNow)])
+    let room = try #require(overview([account], evidence: credits).providerRooms(now: rankNow).first)
+    #expect(room.state == .unknown && room.unknownReason == .creditSpendUnmeasured)
+    let points = try #require(room.refillsUnusedPoints)
+    #expect(points >= 1 && room.line.contains("\(Int(points))"))
+    let plain = try #require(overview([account]).providerRooms(now: rankNow).first)
+    #expect(plain.state != .unknown && plain.unknownReason == nil)
+}
+
 @Test func quotaNoteSignatureMovesOnlyWithAStateChangeAndItsBriefStandsAlone() throws {
     let roomy = Fixture(name: "roomy", weeklyUsed: 10, resetHours: 100, burn: 0.1)
     let drifted = Fixture(name: "roomy", weeklyUsed: 12, resetHours: 99, burn: 0.1)

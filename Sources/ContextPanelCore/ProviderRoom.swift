@@ -7,8 +7,21 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
         case spare, onPace, short, unknown
     }
 
+    /// Why the outlook is unknown (#1241).
+    public enum UnknownReason: String, Encodable, Sendable {
+        /// No current reading to forecast from.
+        case noForecast
+        case paceUnmeasured
+        /// Usage credits could extend the quota by an amount not measured yet.
+        case creditSpendUnmeasured
+        /// Some account lacks a current reading.
+        case incomplete
+    }
+
     public let provider: Provider
     public let state: State
+    /// Set only when `state` is unknown.
+    public let unknownReason: UnknownReason?
     /// Quota points that refill unused at the measured pace; null without a forecast.
     public let refillsUnusedPoints: Double?
     /// The first refill that arrives with quota still unused.
@@ -39,8 +52,20 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
             else if let points, points >= Self.minimumSparePoints,
                     points >= Self.spareShareOfRemaining * (forecast?.remainingQuotaPoints ?? .infinity) { .spare }
             else { .onPace }
-        line = Self.line(provider: provider, state: state, points: points ?? 0, roomExpiresAt: roomExpiresAt,
-                         runsOutAt: runsOutAt, nextRefillAt: nextRefillAt, banked: bankedResetExpiresAt)
+        unknownReason = state != .unknown ? nil
+            : forecast.map { $0.paceMeasured ? ($0.creditRunwayUnknown ? .creditSpendUnmeasured : .incomplete) : .paceUnmeasured }
+                ?? .noForecast
+        // A measured pace still says what happens before the next refill, even when the longer outlook is unknown.
+        var nearTerm: String?
+        if state == .unknown, let forecast, forecast.paceMeasured {
+            if forecast.runsOutBeforeRefill {
+                nearTerm = "At the current pace it runs out before its \(Self.when(forecast.nextRefillAt)) refill."
+            } else if let points, points >= 1 {
+                nearTerm = "At the current pace about \(Int(points)) points go unused at its \(Self.when(forecast.roomExpiresAt ?? forecast.nextRefillAt)) refill."
+            }
+        }
+        line = Self.line(provider: provider, state: state, reason: unknownReason, points: points ?? 0, roomExpiresAt: roomExpiresAt,
+                         runsOutAt: runsOutAt, nextRefillAt: nextRefillAt, banked: bankedResetExpiresAt, nearTerm: nearTerm)
     }
 
     /// Spare room that expires sooner first, then on pace, unknown, and running short last.
@@ -56,8 +81,8 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
         date.map { ContextPanelDateFormatting.accountReset($0, compact: true) } ?? "its next"
     }
 
-    private static func line(provider: Provider, state: State, points: Double, roomExpiresAt: Date?,
-                             runsOutAt: Date?, nextRefillAt: Date?, banked: Date?) -> String {
+    private static func line(provider: Provider, state: State, reason: UnknownReason?, points: Double, roomExpiresAt: Date?,
+                             runsOutAt: Date?, nextRefillAt: Date?, banked: Date?, nearTerm: String?) -> String {
         let name = provider.accountDisplayName
         var text = switch state {
         case .spare:
@@ -67,8 +92,14 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
         case .short:
             "\(name) runs out around \(when(runsOutAt)), before more quota refills. Keep it for work only it can do; move flexible work elsewhere."
         case .unknown:
-            "\(name): quota outlook unknown until its pace is measured."
+            switch reason {
+            case .creditSpendUnmeasured: "\(name): longer quota outlook unknown because its usage-credit spend isn't measured yet."
+            case .incomplete: "\(name): quota outlook unknown until every account has a current reading."
+            case .noForecast: "\(name): quota outlook unknown without a current reading."
+            case .paceUnmeasured, nil: "\(name): quota outlook unknown until its pace is measured."
+            }
         }
+        if let nearTerm { text += " " + nearTerm }
         if let banked {
             text += " Banked reset expires \(when(banked)) (only the Director applies it; don't count on it)."
         }
