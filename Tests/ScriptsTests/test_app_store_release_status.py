@@ -447,6 +447,32 @@ class StoreReleaseStatusTests(unittest.TestCase):
         status.monitor(client, items, NOW, 48, lookup=lambda: "42", fetch=fetch)
         self.assertEqual(len(client.writes), writes)
 
+    def test_ship_closes_only_older_never_submitted_records_and_their_finished_release(self) -> None:
+        client = FakeGitHub()
+        old = [under_release(issue(number, record(platform, version="2.0.9")))
+               for number, platform in enumerate(sorted(status.PLATFORMS), start=1)]
+        parent = {"number": PARENT, "state": "open", "body": "Release", "labels": []}
+        client.children[f"issues/{PARENT}/sub_issues"] = old
+        submitted = issue(10, record("MAC_OS", version="2.0.8"))
+        mark_submitted(client, 10, record("MAC_OS", version="2.0.8"), hours=5)
+        items = [*old, parent, submitted]
+        status.record_ship(client, items, [record(platform, version="2.0.10", build="901")
+                                           for platform in status.PLATFORMS], None)
+        self.assertTrue(all(item["state"] == "closed" and item["state_reason"] == "not_planned" for item in old))
+        self.assertEqual(submitted["state"], "open")
+        self.assertEqual(parent["state"], "closed")
+        writes = len(client.writes)
+        status.record_ship(client, items, [record(platform, version="2.0.10", build="901")
+                                           for platform in status.PLATFORMS], None)
+        self.assertEqual(len(client.writes), writes)
+
+    def test_ship_leaves_other_platforms_and_equal_versions_open(self) -> None:
+        client = FakeGitHub()
+        other = issue(1, record("IOS", version="2.0.9"))
+        same = issue(2, record("MAC_OS", version="2.0.10", build="900"))
+        status.record_ship(client, [other, same], [record("MAC_OS", version="2.0.10", build="901")], None)
+        self.assertEqual((other["state"], same["state"]), ("open", "open"))
+
     def test_supersession_requires_newer_public_version_on_the_same_platform(self) -> None:
         for public in ("2.0.9", "2.0.10", "2.0.10.0", None):
             with self.subTest(public=public):
