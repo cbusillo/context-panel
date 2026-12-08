@@ -1215,6 +1215,13 @@ Mac-published snapshot.
 Reply to App Review with that link and summarize that no demo account is needed
 unless the build requires one.
 
+Keep the demo video available for as long as the companion apps ship. App
+Review Information carries over to each new version, and App Review opens the
+link again on later updates: visionOS 1.0.95 was rejected because the 1.0.82
+video had been deleted after approval. The recorded file is kept in
+`/Volumes/Retained-Artifacts/evidence/context-panel/app-review-demo-video/` on
+the Director's Mac.
+
 `tvos_demo_video_url` is optional for ordinary `TV_OS` updates. Provide a
 reviewer-accessible HTTPS physical Apple TV recording when App Review asks for
 current hardware evidence, or when a new tvOS surface otherwise needs a physical
