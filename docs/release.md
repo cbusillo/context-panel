@@ -53,7 +53,9 @@ summary job. Retries reuse the same platform/version/build/source record.
 The submission gate reads the record's source commit and upload time. Actual
 App Store review submission marks the matching record and closes open records
 for strictly older, never-submitted versions on that platform as **not planned**,
-with a link to the submitted record. A submission without a matching Ship record
+with a link to the submitted record. Ship does the same when it records a newer
+build, linking its run, so builds that never went to Apple don't pile up. A
+release issue closes once all its records are closed. A submission without a matching Ship record
 warns and keeps the previous target. Submission, rejection, and approval updates
 belong on the same issue.
 

@@ -394,7 +394,8 @@ def record_submission(client: Any, issues: list[dict], env: dict[str, str], now:
             client.api(f"issues/{issue['number']}/comments", {"body":
                 f"[Submitted for App Store review]({run_url}): {identity['platform']} {identity['version']} "
                 f"({identity['buildNumber']}).\n\n" + marker(SUBMISSION, value)})
-        close_replaced_records(client, issues, record, issue["number"])
+        close_replaced_records(client, issues, record,
+            f"[App Store review submission](https://github.com/{client.repository}/issues/{issue['number']}) replaced this candidate.")
         reconcile_parents(client, issues, {})
         return issue
     for issue in issues:
@@ -407,6 +408,19 @@ def record_submission(client: Any, issues: list[dict], env: dict[str, str], now:
                 "live from the public version. It needs release-agent verification or a newer public version to supersede it.\n\n"
                 + marker(UNRECORDED, {**identity, "submittedAt": now.isoformat(), "runURL": run_url})})
     return None
+
+
+def record_ship(client: Any, issues: list[dict], records: list[dict], parent: dict | None) -> list[dict]:
+    recorded = []
+    for record in records:
+        issue = ensure_record(client, issues, record)
+        if parent is not None:
+            link_to_release(client, issue, parent)
+        close_replaced_records(client, issues, record,
+            f"[Ship build {record['buildNumber']}]({record['runURL']}) replaced this candidate before it was submitted.")
+        recorded.append(issue)
+    reconcile_parents(client, issues, {})
+    return recorded
 
 
 def only_submitted_build(client: Any, issues: list[dict], target: dict) -> bool:
@@ -441,8 +455,7 @@ def close_record(client: Any, issue: dict, record: dict, reason: str, evidence: 
     close_issue(client, issue, closure_heading(record, heading) + evidence, {"state": "closed", "state_reason": reason})
 
 
-def close_replaced_records(client: Any, issues: list[dict], submitted: dict, submitted_number: int) -> None:
-    url = f"https://github.com/{client.repository}/issues/{submitted_number}"
+def close_replaced_records(client: Any, issues: list[dict], submitted: dict, evidence: str) -> None:
     for issue in issues:
         if issue.get("state") != "open":
             continue
@@ -451,8 +464,7 @@ def close_replaced_records(client: Any, issues: list[dict], submitted: dict, sub
                 or version_guard.compare_versions(record["version"], submitted["version"]) >= 0
                 or submission(client, issue, record) is not None):
             continue
-        close_record(client, issue, record, "not_planned",
-                     f"[App Store review submission]({url}) replaced this candidate.")
+        close_record(client, issue, record, "not_planned", evidence)
 
 
 def close_live_record(client: Any, issue: dict, record: dict, public_version: str) -> None:
@@ -603,10 +615,7 @@ def main() -> int:
         elif args.mode == "record-ship":
             records = ship_records(dict(os.environ), now)
             parent = release_issue(issues, os.environ.get("RELEASE_ISSUE", "")) if records else None
-            for record in records:
-                issue = ensure_record(client, issues, record)
-                if parent is not None:
-                    link_to_release(client, issue, parent)
+            for record, issue in zip(records, record_ship(client, issues, records, parent)):
                 print(f"App Store submission pending: {issue['html_url']}")
                 summary = os.environ.get("GITHUB_STEP_SUMMARY")
                 if summary:
