@@ -296,11 +296,11 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
 }
 
 // #1226: companions read agentUse, and a Mac or companion on either side of the release still reads the other.
-@Test func syncedAccountMetadataCarriesAgentUseAndStaysReadableByOlderCompanions() throws {
+@Test func syncedAccountMetadataCarriesOnlyAgentUseAndStillReadsAnOlderMac() throws {
     let metadata = AccountDisplayMetadata(id: "a", configurationID: "a", provider: .openAI, label: "A", agentUse: .never)
     let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(metadata)) as? [String: Any]
     #expect(encoded?["agentUse"] as? String == "never")
-    #expect(encoded?["useLast"] as? Bool == false)
+    #expect(encoded?["useLast"] == nil)
     #expect(try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONEncoder().encode(metadata)).agentUse == .never)
 
     var older = try #require(encoded)
@@ -310,8 +310,4 @@ private func overviewMetadata(_ account: String, provider: Provider = .openAI, h
     #expect(fromOlderMac.agentUse == .last)
     older["useLast"] = false
     #expect(try JSONDecoder().decode(AccountDisplayMetadata.self, from: JSONSerialization.data(withJSONObject: older)).agentUse == .normal)
-
-    let last = AccountDisplayMetadata(id: "b", configurationID: "b", provider: .openAI, label: "B", agentUse: .last)
-    let forOlderCompanion = try JSONSerialization.jsonObject(with: JSONEncoder().encode(last)) as? [String: Any]
-    #expect(forOlderCompanion?["useLast"] as? Bool == true)
 }
