@@ -65,8 +65,6 @@ public struct AccountDisplayMetadata: Codable, Equatable, Sendable {
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(showInWidgets, forKey: .showInWidgets)
         try container.encode(agentUse, forKey: .agentUse)
-        // Temporary: companions built before agentUse require useLast (#1227).
-        try container.encode(useLast, forKey: .useLast)
         try container.encode(sourceConfigured, forKey: .sourceConfigured)
         try container.encodeIfPresent(readState, forKey: .readState)
     }
