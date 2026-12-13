@@ -364,8 +364,8 @@ public struct AccountOverview: Equatable, Sendable {
             let bankedState: AccountCapacityState
             if !entry.isEnabled { bankedState = .off }
             else if let banked {
-                bankedState = isSavedSnapshot || state == .unavailable || report?.status == .failure || now.timeIntervalSince(banked.observedAt) > maximumAge
-                    || banked.observedAt > now.addingTimeInterval(60)
+                bankedState = isSavedSnapshot || state == .unavailable || report?.status == .failure
+                    || !SnapshotFreshness.isCurrentProviderObservation(banked.observedAt, now: now, maximumAge: maximumAge)
                     || abs((report?.generatedAt ?? banked.observedAt).timeIntervalSince(banked.observedAt)) > 1 ? .stale : .available
             } else { bankedState = state == .notConnected ? .notConnected : .unknown }
             let namedPlan = [limits.first?.accountName, report?.accountName].compactMap { $0 }
@@ -386,7 +386,8 @@ public struct AccountOverview: Equatable, Sendable {
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
             account.cyberAccess = report?.cyberAccess
             if entry.provider == .openAI, entry.isEnabled, !isSavedSnapshot, let report,
-               report.status != .failure, (-60...maximumAge).contains(now.timeIntervalSince(report.generatedAt)) {
+               report.status != .failure,
+               SnapshotFreshness.isCurrentProviderObservation(report.generatedAt, now: now, maximumAge: maximumAge) {
                 account.codexAgentPromptStatus = report.codexAgentPromptStatus
             }
             return account

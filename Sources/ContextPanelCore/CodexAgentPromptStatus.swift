@@ -7,7 +7,7 @@ public enum CodexAgentPromptStatus: Codable, Equatable, Sendable {
 
     // Models used for agent work (#1223, #1250). Lengths are Unicode scalar counts
     // from the normal December 12 catalog. Model entries can change independently.
-    private static let agentModels = [
+    static let agentModels = [
         (slug: "gpt-6.2-sol", name: "Sol 6.2", usualLength: 27_750),
         (slug: "gpt-6.2-astra", name: "Astra 6.2", usualLength: 27_309),
         (slug: "gpt-6.3-astra", name: "Astra 6.3", usualLength: 18_141),

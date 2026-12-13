@@ -450,7 +450,8 @@ func codexAgentPromptAddsTheAppWarningToAccountNotesWithoutChangingSelection(sha
         return try #require(result.ranking.first { $0.provider == .openAI })
     }
 
-    let status = CodexAgentPromptStatus.changed(models: ["Sol 6.2"])
+    let model = try #require(CodexAgentPromptStatus.agentModels.first)
+    let status = CodexAgentPromptStatus.changed(models: [model.name])
     let changed = reading(status)
     let overview = AccountOverview(snapshot: changed.snapshot, reports: changed.reports,
         metadata: AccountDisplayMetadata.local(configuration: config.accounts, stored: changed, now: agentNow), now: agentNow)
@@ -464,6 +465,7 @@ func codexAgentPromptAddsTheAppWarningToAccountNotesWithoutChangingSelection(sha
     #expect(warned.useNextAccountID == warned.entries.first { $0.label == a.displayName }?.accountID)
     #expect(warned.useNextAccountID == usual.useNextAccountID)
     #expect(warned.launchOrder == usual.launchOrder)
+    #expect(!overview.useNextRanking(provider: .openAI).entries.flatMap(\.notes).contains(warning))
     #expect(warned.entries.flatMap(\.notes).filter { $0 == warning } == [warning])
     #expect(usual == unknown)
     #expect(usual == stale)

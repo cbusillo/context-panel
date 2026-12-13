@@ -353,7 +353,17 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         let resolve = UseNextEvidence.accountResolver(readings: readings, configuration: configuration.accounts,
             publisherID: configuration.publisherID, shared: canonical != nil)
         ranking = Provider.allCases.filter { provider in overview.accounts.contains { $0.metadata.provider == provider } }
-            .map { overview.useNextRanking(provider: $0) }
+            .map { provider in
+                var ranking = overview.useNextRanking(provider: provider)
+                for index in ranking.entries.indices {
+                    let accountID = ranking.entries[index].accountID
+                    if let account = overview.accounts.first(where: { $0.id == accountID }),
+                       let warning = AccountTerms.codexAgentPromptWarning(account) {
+                        ranking.entries[index].notes.append(warning)
+                    }
+                }
+                return ranking
+            }
         let nextIDs = Set(ranking.compactMap(\.useNextAccountID))
         let rooms = overview.providerRooms(now: now)
         let recommendation = { (ranking: UseNextRanking) -> Recommendation? in
@@ -445,9 +455,9 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
             else if row.isNotConnected { resetState = .notConnected }
             else if row.state == .unavailable { resetState = .unavailable }
             else if let summary {
-                let age = now.timeIntervalSince(summary.observedAt)
                 let expired = summary.availableCount > 0 && summary.earliestKnownExpiry.map { $0 <= now } == true
-                resetState = age < -60 || age > SnapshotFreshness.appMaximumAge || expired
+                resetState = !SnapshotFreshness.isCurrentProviderObservation(
+                    summary.observedAt, now: now, maximumAge: SnapshotFreshness.appMaximumAge) || expired
                     || abs((row.report?.generatedAt ?? summary.observedAt).timeIntervalSince(summary.observedAt)) > 1 ? .stale : .available
             } else { resetState = .unknown }
             return Account(

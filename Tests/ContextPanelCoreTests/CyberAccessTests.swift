@@ -110,16 +110,16 @@ private func solCatalog(prompt: String?) -> String {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let auth = json(#"{"tokens":{"access_token":"fixture-token","account_id":"fixture-account"}}"#)
     // Match the opener and scalar count of the December 12 Sol catalog without retaining the whole prompt.
-    let catalogScalarCount = 27_750
+    let sol = try #require(CodexAgentPromptStatus.agentModels.first { $0.slug == "gpt-6.2-sol" })
     let usualOpener = "You are Codex"
-    let usualPrompt = usualOpener + String(repeating: "x", count: catalogScalarCount - usualOpener.count)
-    let sameLengthChangedPrompt = changedSolPrompt + String(repeating: "x", count: catalogScalarCount - changedSolPrompt.count)
+    let usualPrompt = usualOpener + String(repeating: "x", count: sol.usualLength - usualOpener.count)
+    let sameLengthChangedPrompt = changedSolPrompt + String(repeating: "x", count: sol.usualLength - changedSolPrompt.count)
 
     let cases: [(String?, CodexAgentPromptStatus?)] = [
-        (solCatalog(prompt: changedSolPrompt), .changed(models: ["Sol 6.2"])),
+        (solCatalog(prompt: changedSolPrompt), .changed(models: [sol.name])),
         (nil, nil),
-        (solCatalog(prompt: sameLengthChangedPrompt), .changed(models: ["Sol 6.2"])),
-        (solCatalog(prompt: usualPrompt + "x"), .changed(models: ["Sol 6.2"])),
+        (solCatalog(prompt: sameLengthChangedPrompt), .changed(models: [sol.name])),
+        (solCatalog(prompt: usualPrompt + "x"), .changed(models: [sol.name])),
         (solCatalog(prompt: usualPrompt), .usual),
         (solCatalog(prompt: nil), nil),
         ("{", nil),
