@@ -322,6 +322,13 @@ Preferred v1 connector scope:
   `GPT-5.3-Codex-Spark`. Match that narrow Codex variant to the standalone
   family, but do not use arbitrary substring matching or treat major-only and
   full sibling model names as family aliases.
+- The existing Codex models request also checks whether Sol 6.2, Astra 6.2 or
+  Astra 6.3 is getting a different agent prompt. An account's detail and its
+  agent account notes show the same line when a listed model's opener or
+  length differs from the December 12, 2026 catalog. Missing, unreadable or
+  expired results read as unknown in the app. A normal refresh clears the
+  line. Use next still follows account capacity and settings. Only the
+  result and the names of changed models enter saved readings.
 - Keep auth handling isolated and redacted; never log tokens, cookies,
   authorization headers, account IDs, emails, or raw response bodies.
 - Expose a diagnostic probe that reports only sanitized structure, percentages,

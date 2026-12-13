@@ -433,15 +433,17 @@ public struct AccountDashboardDetail: View {
     let compact: Bool
     let showsHeader: Bool
     let showsHorizon: Bool
+    let showsCodexPromptStatus: Bool
 
     public init(account: AccountOverview.Account, overview: AccountOverview, now: Date, compact: Bool = false,
-                showsHeader: Bool = true, showsHorizon: Bool = true) {
+                showsHeader: Bool = true, showsHorizon: Bool = true, showsCodexPromptStatus: Bool = false) {
         self.account = account
         self.overview = overview
         self.now = now
         self.compact = compact
         self.showsHeader = showsHeader
         self.showsHorizon = showsHorizon
+        self.showsCodexPromptStatus = showsCodexPromptStatus
     }
 
     private var hasBurn: Bool { AccountOverview.Account.hasBurn(in: overview) }
@@ -466,6 +468,13 @@ public struct AccountDashboardDetail: View {
             }
             if let plan = account.providerPlan {
                 Text("Plan · " + plan).font(.system(size: 12)).foregroundStyle(palette.secondary)
+            }
+            if showsCodexPromptStatus, account.metadata.provider == .openAI, account.metadata.sourceConfigured, account.metadata.isEnabled {
+                if let warning = AccountTerms.codexAgentPromptWarning(account) {
+                    Text(warning).font(.system(size: 12)).foregroundStyle(palette.warn)
+                } else if account.codexAgentPromptStatus == nil {
+                    Text("Codex prompt status is unknown.").font(.system(size: 12)).foregroundStyle(palette.secondary)
+                }
             }
             if showsHorizon { horizonCard }
             if compact {

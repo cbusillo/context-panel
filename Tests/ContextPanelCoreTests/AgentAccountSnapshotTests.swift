@@ -431,3 +431,41 @@ func agentSnapshotExportsTheRecentPaceBesideTheConservativeBurn(shared: Bool) th
     #expect(asleep.burn != nil)
     #expect(asleep.recentBurn == nil)
 }
+
+@Test(arguments: [false, true])
+func codexAgentPromptAddsTheAppWarningToAccountNotesWithoutChangingSelection(shared: Bool) throws {
+    let a = agentConfiguration("a")
+    let b = agentConfiguration("b")
+    let config = AccountConfigurationDocument(updatedAt: agentNow, accounts: [a, b])
+    func reading(_ status: CodexAgentPromptStatus?, at observedAt: Date = agentNow) -> StoredUsageSnapshot {
+        let report = StoredProviderReport(provider: .openAI, accountID: a.id, configuredAccountID: a.id,
+            accountName: "Ignored", generatedAt: observedAt, codexAgentPromptStatus: status, status: .healthy, errorMessage: nil)
+        return StoredUsageSnapshot(savedAt: agentNow, snapshot: UsageSnapshot(generatedAt: agentNow,
+            limits: [agentLimit(a.id, used: 65, at: agentNow), agentLimit(b.id, used: 5, at: agentNow)]), reports: [report])
+    }
+    func ranking(_ stored: StoredUsageSnapshot) throws -> UseNextRanking {
+        let document = shared ? CompanionSyncDocument(snapshot: CompanionSnapshot(storedSnapshot: stored,
+            configuration: config.accounts, publisherID: "fixture")) : nil
+        let result = AgentAccountSnapshot(configuration: config, stored: stored, history: [], now: agentNow, sharedDocument: document)
+        return try #require(result.ranking.first { $0.provider == .openAI })
+    }
+
+    let status = CodexAgentPromptStatus.changed(models: ["Sol 6.2"])
+    let changed = reading(status)
+    let overview = AccountOverview(snapshot: changed.snapshot, reports: changed.reports,
+        metadata: AccountDisplayMetadata.local(configuration: config.accounts, stored: changed, now: agentNow), now: agentNow)
+    let account = try #require(overview.accounts.first { $0.metadata.label == a.displayName })
+    let warning = try #require(AccountTerms.codexAgentPromptWarning(account))
+    let warned = try ranking(changed)
+    let usual = try ranking(reading(.usual))
+    let unknown = try ranking(reading(nil))
+    let stale = try ranking(reading(status, at: agentNow.addingTimeInterval(-SnapshotFreshness.appMaximumAge - 1)))
+
+    #expect(warned.useNextAccountID == warned.entries.first { $0.label == a.displayName }?.accountID)
+    #expect(warned.useNextAccountID == usual.useNextAccountID)
+    #expect(warned.launchOrder == usual.launchOrder)
+    #expect(warned.entries.flatMap(\.notes).filter { $0 == warning } == [warning])
+    #expect(usual == unknown)
+    #expect(usual == stale)
+    #expect(!usual.entries.flatMap(\.notes).contains(warning))
+}

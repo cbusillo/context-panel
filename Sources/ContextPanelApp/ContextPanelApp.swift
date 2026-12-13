@@ -3369,7 +3369,7 @@ struct AccountDashboard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let account = overview.accounts.first(where: { $0.id == accountID || model.rawAccountID(for: $0.id) == accountID }) {
-                        AccountDashboardDetail(account: account, overview: overview, now: now)
+                        AccountDashboardDetail(account: account, overview: overview, now: now, showsCodexPromptStatus: true)
                         DisclosureGroup("Provider diagnostics, pace and history") {
                             AccountDiagnosticsView(model: model, provider: provider, now: now,
                                 diagnostics: AccountOverview.Diagnostics(account: account,
@@ -4224,7 +4224,7 @@ struct ProviderDashboard: View {
                     now: now,
                     accountDetails: { account in
                         AnyView(AccountDashboardDetail(account: account, overview: overview, now: now,
-                            showsHeader: false, showsHorizon: false))
+                            showsHeader: false, showsHorizon: false, showsCodexPromptStatus: true))
                     },
                     openAccount: { account in
                         model.navigate(to: .providerAccount(account.metadata.provider, account.id))

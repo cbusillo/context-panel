@@ -201,6 +201,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
     public let usageCredits: ProviderUsageCreditSummary?
     /// Whether the provider lists a cyber access program for this login; nil when the read failed or said nothing.
     public let cyberAccess: Bool?
+    public let codexAgentPromptStatus: CodexAgentPromptStatus?
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let errorMessage: String?
@@ -218,6 +219,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
         cyberAccess: Bool? = nil,
+        codexAgentPromptStatus: CodexAgentPromptStatus? = nil,
         status: UsageStatus? = nil,
         accessState: ProviderAccessState = .unknown,
         errorMessage: String? = nil,
@@ -234,6 +236,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
         self.cyberAccess = cyberAccess
+        self.codexAgentPromptStatus = codexAgentPromptStatus
         self.status = status ?? UsageSnapshot(generatedAt: generatedAt, limits: limits).aggregateStatus
         self.accessState = accessState.retainingCurrentProviderObservation(for: self.status)
         self.errorMessage = errorMessage.map(ConnectorRedactor.safeErrorDescription)
@@ -414,6 +417,7 @@ private extension ProviderConnectorReport {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -435,6 +439,7 @@ private extension ProviderConnectorReport {
             resetCredits: reset,
             usageCredits: usage,
             cyberAccess: cyber,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,

@@ -486,6 +486,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             reason += notes.first.map { " " + $0 } ?? ""
             // Advice for spending an account's quota or credits doesn't apply to one agents never use (#1234).
             if notForAgents { reason = AccountTerms.notForAgents + "." }
+            else if let warning = AccountTerms.codexAgentPromptWarning(plan.row) { notes.append(warning) }
             return Entry(accountID: plan.row.id, label: plan.row.metadata.label, reason: reason, deadline: plan.deadline,
                 unstarted: plan.unstarted, remaining: plan.remaining, burn: plan.burn, burnEstimated: plan.burnEstimated,
                 reserve: plan.reserve.map { _ in held }, pendingLaunches: pending[plan.row.id, default: 0], notes: notes,

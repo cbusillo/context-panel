@@ -132,6 +132,7 @@ public struct AccountOverview: Equatable, Sendable {
         public var spendsUsageCredits: Bool = false
         /// The provider lists a cyber access program for this login; nil when unknown.
         public var cyberAccess: Bool? = nil
+        public var codexAgentPromptStatus: CodexAgentPromptStatus? = nil
         public var id: String { metadata.id }
         var capacityWindows: [Window] { windows.filter(\.isAccountCapacityLimit) }
         var hasKnownCapacity: Bool {
@@ -384,6 +385,10 @@ public struct AccountOverview: Equatable, Sendable {
             account.isCodexSignInExpired = entry.provider == .openAI && report?.accessState.kind == .signInExpired
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
             account.cyberAccess = report?.cyberAccess
+            if entry.provider == .openAI, entry.isEnabled, !isSavedSnapshot, let report,
+               report.status != .failure, (-60...maximumAge).contains(now.timeIntervalSince(report.generatedAt)) {
+                account.codexAgentPromptStatus = report.codexAgentPromptStatus
+            }
             return account
         }
         allRankings = Self.makeRankings(accounts: allAccounts, evidence: launchEvidence, now: now)

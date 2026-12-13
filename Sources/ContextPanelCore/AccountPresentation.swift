@@ -65,6 +65,12 @@ public enum AccountTerms {
         }
     }
     public static let cyberAccess = "Cyber access"
+
+    public static func codexAgentPromptWarning(_ account: AccountOverview.Account) -> String? {
+        guard case let .changed(models) = account.codexAgentPromptStatus, !models.isEmpty else { return nil }
+        let names = ListFormatter.localizedString(byJoining: models)
+        return "\(oneLineAccountLabel(account.metadata.label)) is getting a different Codex prompt for \(names). Watch its first turn."
+    }
     public static let next = "NEXT"
     public static let last = "LAST"
     public static let bankedResets = "Banked resets"
