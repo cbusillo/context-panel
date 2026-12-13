@@ -10,6 +10,11 @@ public enum SnapshotFreshness {
     public static let widgetTimelineInterval: TimeInterval = 5 * 60
     public static let resetExpiryRetryDelay: TimeInterval = 30
 
+    static func isCurrentProviderObservation(_ observedAt: Date, now: Date, maximumAge: TimeInterval) -> Bool {
+        let age = now.timeIntervalSince(observedAt)
+        return age >= -60 && age <= maximumAge
+    }
+
     public static func compactAgeText(since date: Date, now: Date = Date()) -> String {
         let elapsedSeconds = max(Int(now.timeIntervalSince(date)), 0)
         if elapsedSeconds < 60 { return "now" }

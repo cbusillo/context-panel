@@ -244,7 +244,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
     }
 
     public let provider: Provider
-    public let entries: [Entry]
+    public internal(set) var entries: [Entry]
     public let excluded: [Exclusion]
     public let useNextAccountID: String?
     public let nextCapacityAt: Date?

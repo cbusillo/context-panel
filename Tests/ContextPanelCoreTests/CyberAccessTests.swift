@@ -89,3 +89,57 @@ private final class CyberStubCredentialStore: ProviderCredentialStoring, @unchec
     try store.saveMerged(refreshResult: reading(false, now.addingTimeInterval(120)), savedAt: now.addingTimeInterval(120))
     #expect(try store.loadCurrent().snapshot?.reports.map(\.cyberAccess) == [false])
 }
+
+// Trimmed to the opening sentence of the December 6 developer message.
+private let changedSolPrompt = "You are ChatGPT, an agent based on GPT-6.2."
+
+private func solCatalog(prompt: String?) -> String {
+    let template: [String: String] = prompt.map { ["instructions_template": $0] } ?? [:]
+    let models: [[String: Any]] = [
+        ["slug": "gpt-6.2-sol", "visibility": "list", "model_messages": template],
+        ["slug": "gpt-6.3-astra", "visibility": "hide", "model_messages": ["instructions_template": changedSolPrompt]],
+    ]
+    let data = try! JSONSerialization.data(withJSONObject: ["models": models])
+    return String(decoding: data, as: UTF8.self)
+}
+
+@Test func codexAgentPromptRefreshReplacesWarningAndDoesNotKeepItWhenTheModelsReadFails() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = JSONSnapshotStore(rootDirectory: root)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let auth = json(#"{"tokens":{"access_token":"fixture-token","account_id":"fixture-account"}}"#)
+    // Match the opener and scalar count of the December 12 Sol catalog without retaining the whole prompt.
+    let sol = try #require(CodexAgentPromptStatus.agentModels.first { $0.slug == "gpt-6.2-sol" })
+    let usualOpener = "You are Codex"
+    let usualPrompt = usualOpener + String(repeating: "x", count: sol.usualLength - usualOpener.count)
+    let sameLengthChangedPrompt = changedSolPrompt + String(repeating: "x", count: sol.usualLength - changedSolPrompt.count)
+
+    let cases: [(String?, CodexAgentPromptStatus?)] = [
+        (solCatalog(prompt: changedSolPrompt), .changed(models: [sol.name])),
+        (nil, nil),
+        (solCatalog(prompt: sameLengthChangedPrompt), .changed(models: [sol.name])),
+        (solCatalog(prompt: usualPrompt + "x"), .changed(models: [sol.name])),
+        (solCatalog(prompt: usualPrompt), .usual),
+        (solCatalog(prompt: nil), nil),
+        ("{", nil),
+    ]
+    for (index, pair) in cases.enumerated() {
+        let (catalog, expected) = pair
+        let at = now.addingTimeInterval(Double(index))
+        var routes = [
+            "/backend-api/wham/usage": #"{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":604800,"reset_at":1800300000}}}"#,
+        ]
+        routes["/backend-api/codex/models"] = catalog
+        let http = PathRoutingHTTPClient(routes)
+        let connector = CodexRateLimitConnector(
+            accounts: [CodexAccountConfiguration(authPath: "/tmp/fixture.json", accountName: "Fixture",
+                                                 cyberAccessEndpoint: CodexAccountConfiguration.codexModelsEndpoint)],
+            httpClient: http, fileLoader: { _ in auth })
+        let result = await connector.refresh(now: at)
+        try store.saveMerged(refreshResult: ConnectorRefreshResult(generatedAt: at, reports: result.reports), savedAt: at)
+        let report = try #require(store.loadCurrent().snapshot?.reports.first)
+        #expect(report.codexAgentPromptStatus == expected)
+        #expect(http.requests.filter { $0.url.path == "/backend-api/codex/models" }.count == 1)
+    }
+}

@@ -95,6 +95,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
     public let cyberAccess: Bool?
+    public let codexAgentPromptStatus: CodexAgentPromptStatus?
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let errorMessage: String?
@@ -111,6 +112,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         case resetCredits
         case usageCredits
         case cyberAccess
+        case codexAgentPromptStatus
         case status
         case accessState
         case errorMessage
@@ -128,6 +130,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
         cyberAccess: Bool? = nil,
+        codexAgentPromptStatus: CodexAgentPromptStatus? = nil,
         status: UsageStatus,
         accessState: ProviderAccessState = .unknown,
         errorMessage: String?,
@@ -143,6 +146,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
         self.cyberAccess = cyberAccess
+        self.codexAgentPromptStatus = codexAgentPromptStatus
         self.status = status
         self.accessState = accessState.retainingCurrentProviderObservation(for: status)
         self.errorMessage = errorMessage.map(ConnectorRedactor.safeErrorDescription)
@@ -161,6 +165,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
         usageCredits = try container.decodeIfPresent(ProviderUsageCreditSummary.self, forKey: .usageCredits)
         cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
+        codexAgentPromptStatus = try? container.decode(CodexAgentPromptStatus.self, forKey: .codexAgentPromptStatus)
         status = try container.decode(UsageStatus.self, forKey: .status)
         accessState = try container.decodeIfPresent(ProviderAccessState.self, forKey: .accessState)?
             .retainingCurrentProviderObservation(for: status) ?? .unknown
@@ -183,6 +188,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: report.resetCredits,
             usageCredits: report.usageCredits,
             cyberAccess: report.cyberAccess,
+            codexAgentPromptStatus: report.codexAgentPromptStatus,
             status: report.status,
             accessState: report.accessState,
             errorMessage: report.errorMessage,
@@ -202,6 +208,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: replacementStatus,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -221,6 +228,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: replacementAccessState,
             errorMessage: errorMessage,
@@ -240,6 +248,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: replacementUsageCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -259,6 +268,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: resetCredits,
             usageCredits: usageCredits,
             cyberAccess: replacementCyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -278,6 +288,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             resetCredits: replacementResetCredits,
             usageCredits: usageCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage,
@@ -1009,6 +1020,7 @@ public struct JSONSnapshotStore: Sendable {
                     configuredAccountID: storedReport.configuredAccountID, accountName: storedReport.accountName,
                     generatedAt: storedReport.generatedAt, resetCredits: storedReport.resetCredits, usageCredits: storedReport.usageCredits,
                     cyberAccess: storedReport.cyberAccess,
+                    codexAgentPromptStatus: storedReport.codexAgentPromptStatus,
                     status: storedReport.status, accessState: storedReport.accessState, errorMessage: storedReport.errorMessage,
                     legacyAccountID: storedReport.legacyAccountID ?? prior.legacyAccountID, sharedAccountIdentity: prior.sharedAccountIdentity)
             }

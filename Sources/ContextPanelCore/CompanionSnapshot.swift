@@ -1483,6 +1483,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
     public let accessState: ProviderAccessState
     public let resetCredits: ProviderResetCreditSummary?
     public let cyberAccess: Bool?
+    public let codexAgentPromptStatus: CodexAgentPromptStatus?
     public let sharedAccountIdentity: SharedProviderAccountIdentity?
     public let accountIdentityStatus: ProviderAccountIdentityStatus
 
@@ -1495,6 +1496,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         case accessState
         case resetCredits
         case cyberAccess
+        case codexAgentPromptStatus
         case sharedAccountIdentity
         case accountIdentityStatus
     }
@@ -1512,6 +1514,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         accessState = report.accessState.retainingCurrentProviderObservation(for: report.status)
         resetCredits = report.resetCredits
         cyberAccess = report.cyberAccess
+        codexAgentPromptStatus = report.codexAgentPromptStatus
         sharedAccountIdentity = report.sharedAccountIdentity?.bound(toLocalAccountID: nil)
         accountIdentityStatus = report.accountIdentityStatus
     }
@@ -1527,6 +1530,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
             .retainingCurrentProviderObservation(for: status) ?? .unknown
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
         cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
+        codexAgentPromptStatus = try? container.decode(CodexAgentPromptStatus.self, forKey: .codexAgentPromptStatus)
         let decodedIdentity = try? container.decode(SharedProviderAccountIdentity.self, forKey: .sharedAccountIdentity)
         sharedAccountIdentity = decodedIdentity?.matches(provider: provider, accountID: companionAccountID) == true ? decodedIdentity : nil
         accountIdentityStatus = SharedProviderAccountIdentity.status(
@@ -1542,6 +1546,7 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: nil,

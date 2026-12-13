@@ -693,6 +693,7 @@ private extension StoredProviderReport {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             cyberAccess: cyberAccess,
+            codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
             accessState: accessState,
             errorMessage: errorMessage
