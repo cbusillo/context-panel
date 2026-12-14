@@ -51,6 +51,9 @@ struct ContextPanelRefreshAgent {
         let runner = SnapshotRefreshRunner(service: .appDefault(
             companionRemoteStore: CompanionCloudKitSyncStoreFactory.make(),
             renewsStaleBookmarks: false,
+            authFileAccessRenewal: { [renewal = SignInFileAccessRenewal()] unreadable in
+                await renewal.renew(unreadableAccountIDs: unreadable)
+            },
             snapshotDidChange: {
                 WidgetCenter.shared.reloadTimelines(ofKind: ContextPanelWidgetIdentity.kind)
                 notifyContextPanelWidgetSnapshotUpdated()
@@ -500,50 +503,7 @@ private struct LimitWarningNotificationService {
             userInfo: nil,
             deliverImmediately: true
         )
-        await launchMainAppForPendingNotifications()
-    }
-
-    private func launchMainAppForPendingNotifications() async {
-        guard let appURL = mainAppURLForPendingNotifications() else {
-            fputs("ContextPanelRefreshAgent: Context Panel app could not be located for pending limit warnings\n", stderr)
-            return
-        }
-
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        await withCheckedContinuation { continuation in
-            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { _, error in
-                if let error {
-                    fputs("ContextPanelRefreshAgent: Context Panel app launch failed for pending limit warnings: \(ConnectorRedactor.safeErrorDescription(error))\n", stderr)
-                }
-                continuation.resume()
-            }
-        }
-    }
-
-    private func mainAppURLForPendingNotifications() -> URL? {
-        containingMainAppURL() ?? canonicalInstalledMainAppURL()
-    }
-
-    private func containingMainAppURL() -> URL? {
-        let appURL = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        return isContextPanelApp(at: appURL) ? appURL : nil
-    }
-
-    private func canonicalInstalledMainAppURL() -> URL? {
-        let appURL = URL(fileURLWithPath: "/Applications/Context Panel.app", isDirectory: true)
-        return isContextPanelApp(at: appURL) ? appURL : nil
-    }
-
-    private func isContextPanelApp(at url: URL) -> Bool {
-        guard url.lastPathComponent == "Context Panel.app" else { return false }
-        guard FileManager.default.fileExists(atPath: url.path) else { return false }
-        return Bundle(url: url)?.bundleIdentifier == ContextPanelLocations.appBundleID
+        await ContextPanelMainApp.launchHidden(purpose: "pending limit warnings")
     }
 
     private func loadPersistedSnapshot() -> StoredUsageSnapshot? {
@@ -557,5 +517,75 @@ private extension SnapshotRefreshRunDecision {
     var wasRefreshed: Bool {
         if case .refreshed = self { return true }
         return false
+    }
+}
+
+/// The agent cannot re-save a bookmark once Codex replaces a renewed `auth.json` (#1214); the app can. Before a
+/// refresh reads usage, ask the app to renew access to the files that failed, so the renewal is used at once.
+/// A set that already failed after a wake is not retried, so a broken setup does not relaunch a quit app each run.
+private actor SignInFileAccessRenewal {
+    private var lastUnrecovered: Set<String> = []
+
+    func renew(unreadableAccountIDs: Set<String>) async -> Bool {
+        defer { lastUnrecovered = unreadableAccountIDs }
+        guard !unreadableAccountIDs.isEmpty, unreadableAccountIDs != lastUnrecovered else { return false }
+        if ContextPanelMainApp.isRunning {
+            // The app renews sign-in file access whenever the snapshot-updated notification arrives.
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name(ContextPanelWidgetRefreshWakeup.distributedNotificationName),
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+        } else {
+            // The app renews sign-in file access at launch.
+            await ContextPanelMainApp.launchHidden(purpose: "renewed sign-in files")
+        }
+        return true
+    }
+}
+
+private enum ContextPanelMainApp {
+    static var isRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: ContextPanelLocations.appBundleID).isEmpty
+    }
+
+    static func launchHidden(purpose: String) async {
+        guard let appURL = containingMainAppURL() ?? canonicalInstalledMainAppURL() else {
+            fputs("ContextPanelRefreshAgent: Context Panel app could not be located for \(purpose)\n", stderr)
+            return
+        }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.addsToRecentItems = false
+        await withCheckedContinuation { continuation in
+            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { _, error in
+                if let error {
+                    fputs("ContextPanelRefreshAgent: Context Panel app launch failed for \(purpose): \(ConnectorRedactor.safeErrorDescription(error))\n", stderr)
+                }
+                continuation.resume()
+            }
+        }
+    }
+
+    private static func containingMainAppURL() -> URL? {
+        let appURL = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return isContextPanelApp(at: appURL) ? appURL : nil
+    }
+
+    private static func canonicalInstalledMainAppURL() -> URL? {
+        let appURL = URL(fileURLWithPath: "/Applications/Context Panel.app", isDirectory: true)
+        return isContextPanelApp(at: appURL) ? appURL : nil
+    }
+
+    private static func isContextPanelApp(at url: URL) -> Bool {
+        guard url.lastPathComponent == "Context Panel.app" else { return false }
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        return Bundle(url: url)?.bundleIdentifier == ContextPanelLocations.appBundleID
     }
 }

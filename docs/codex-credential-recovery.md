@@ -60,7 +60,13 @@ The source shows how a renewed credential reaches the connector:
   cannot re-save a bookmark, and inside the sandbox it cannot read through a
   stale one, so the app reads every configured home at launch and after each
   background refresh: its read re-saves the bookmark and imports the renewed
-  sign-in, and the agent's next refresh uses it (#1214). When the Keychain save fails, that
+  sign-in, and the agent's next refresh uses it (#1214). When the agent cannot
+  read a home's file, it asks the running app to do that read, or starts the
+  app hidden if it is closed, waits up to 10 seconds, and reads again before
+  it reads usage. A renewal is then used in the same refresh, even with the app
+  closed, instead of showing **Codex sign-in expired** until the app opens. The
+  agent does not ask again for the same unreadable homes, so a home that stays
+  unreadable does not reopen a closed app every refresh. When the Keychain save fails, that
   refresh reads the file it just imported, and the import retries the save on
   the next refresh. A stale copy remains in use only when the bookmarked file
   cannot be read (the user rebinds the home).

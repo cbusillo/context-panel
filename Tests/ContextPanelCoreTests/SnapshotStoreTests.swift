@@ -1952,6 +1952,44 @@ import Testing
     #expect(try credentialStore.load(accountID: "sibling") == renewed)
 }
 
+@Test func snapshotRefreshUsesSignInFileOnceAppRenewsAccess() async throws {
+    let root = try temporaryDirectory()
+    let accountStore = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
+    let bookmarkStore = SecureFileBookmarkStore(storeURL: root.appending(path: "bookmarks.json"))
+    let stale = Data(#"{"accounts":1}"#.utf8)
+    let renewed = Data(#"{}"#.utf8)
+    let credentialStore = InMemoryProviderCredentialStore(storage: ["renewed": stale])
+    let authURL = root.appending(path: "auth.json")
+    try renewed.write(to: authURL)
+    try bookmarkStore.createAndStoreBookmark(for: authURL, path: authURL.path)
+    // Codex replaced the file: the stored bookmark no longer reaches it until the app re-saves one.
+    try FileManager.default.removeItem(at: authURL)
+    try accountStore.save(AccountConfigurationDocument(updatedAt: Date(timeIntervalSince1970: 100), accounts: [
+        LocalProviderAccountConfiguration(id: "renewed", provider: .openAI, connectorKind: .codexRateLimits,
+            displayName: "renewed", authPath: authURL.path),
+    ]))
+    let service = SnapshotRefreshService(
+        accountStore: accountStore,
+        stores: SnapshotRefreshStores(primary: JSONSnapshotStore(rootDirectory: root.appending(path: "snapshots"))),
+        bookmarkStore: bookmarkStore,
+        credentialStore: credentialStore,
+        promptCacheTelemetryMirror: { _, _ in },
+        authFileAccessRenewal: { unreadable in
+            guard unreadable == ["renewed"] else { return false }
+            try? renewed.write(to: authURL)
+            try? bookmarkStore.createAndStoreBookmark(for: authURL, path: authURL.path)
+            return true
+        },
+        authFileAccessRenewalInterval: .zero,
+        promptCacheTelemetryReader: { _ in [] }
+    )
+
+    let outcome = try await service.refresh(now: Date(timeIntervalSince1970: 200))
+
+    #expect(try credentialStore.load(accountID: "renewed") == renewed)
+    #expect(outcome.refreshResult.reports.first?.errorMessage?.contains("token auth") == true)
+}
+
 @Test func snapshotRefreshServiceDoesNotImportAuthForSessionQuotaSource() throws {
     let root = try temporaryDirectory()
     let authURL = root.appending(path: "auth.json")

@@ -460,6 +460,12 @@ public struct SnapshotRefreshService: Sendable {
     private let promptCacheTelemetryReader: @Sendable (Date) -> [PromptCacheObservation]
     private let connectorFactory: (@Sendable (AccountConfigurationDocument) -> [any ProviderConnector])?
     private let snapshotDidChange: @Sendable () -> Void
+    private let authFileAccessRenewal: AuthFileAccessRenewal?
+    private let authFileAccessRenewalAttempts: Int
+    private let authFileAccessRenewalInterval: Duration
+
+    /// Given the accounts whose sign-in file could not be read, asks the app to renew access; true means wait for it.
+    public typealias AuthFileAccessRenewal = @Sendable (_ unreadableAccountIDs: Set<String>) async -> Bool
 
     public init(
         accountStore: AccountConfigurationStore,
@@ -472,6 +478,9 @@ public struct SnapshotRefreshService: Sendable {
         refreshDiagnosticsStore: RefreshDiagnosticsStateStore? = nil,
         promptCacheTelemetryMirror: (@Sendable (SecureFileBookmarkStore?, [URL]) -> Void)? = nil,
         snapshotDidChange: @escaping @Sendable () -> Void = {},
+        authFileAccessRenewal: AuthFileAccessRenewal? = nil,
+        authFileAccessRenewalAttempts: Int = 10,
+        authFileAccessRenewalInterval: Duration = .seconds(1),
         promptCacheTelemetryReader: @escaping @Sendable (Date) -> [PromptCacheObservation] = { now in
             PromptCacheTelemetryReader.mirroredObservations(now: now)
         }
@@ -487,11 +496,15 @@ public struct SnapshotRefreshService: Sendable {
         self.promptCacheTelemetryMirror = promptCacheTelemetryMirror
         self.promptCacheTelemetryReader = promptCacheTelemetryReader
         self.snapshotDidChange = snapshotDidChange
+        self.authFileAccessRenewal = authFileAccessRenewal
+        self.authFileAccessRenewalAttempts = authFileAccessRenewalAttempts
+        self.authFileAccessRenewalInterval = authFileAccessRenewalInterval
     }
 
     public static func appDefault(
         companionRemoteStore: CompanionRemoteSyncStore? = nil,
         renewsStaleBookmarks: Bool = true,
+        authFileAccessRenewal: AuthFileAccessRenewal? = nil,
         snapshotDidChange: @escaping @Sendable () -> Void = {}
     ) -> SnapshotRefreshService {
         SnapshotRefreshService(
@@ -509,7 +522,8 @@ public struct SnapshotRefreshService: Sendable {
             refreshDiagnosticsStore: RefreshDiagnosticsStateStore(
                 stateURL: ContextPanelLocations.refreshDiagnosticsStateURL(appGroupID: ContextPanelLocations.appGroupID)
             ),
-            snapshotDidChange: snapshotDidChange
+            snapshotDidChange: snapshotDidChange,
+            authFileAccessRenewal: authFileAccessRenewal
         )
     }
 
@@ -625,25 +639,43 @@ public struct SnapshotRefreshService: Sendable {
         }
     }
 
-    /// Returns the auth files read but not saved, by account, so this refresh can use them over the older Keychain copy.
+    /// `unsaved` holds auth files read but not saved, by account, so this refresh can use them over the older
+    /// Keychain copy. `unreadable` names accounts whose file could not be read, such as one Codex replaced (#1214).
     @discardableResult
-    public func importConfiguredAuthFiles(now: Date = Date()) -> [String: Data] {
-        guard let bookmarkStore, let credentialStore else { return [:] }
+    public func importConfiguredAuthFiles(now: Date = Date()) -> (unsaved: [String: Data], unreadable: Set<String>) {
+        guard let bookmarkStore, let credentialStore else { return ([:], []) }
         let accountDocument = accountStore.load(now: now).document
         var unsaved: [String: Data] = [:]
+        var unreadable: Set<String> = []
         for account in accountDocument.accounts where account.isEnabled && !account.isRetiredSource {
             guard account.connectorKind.importsAuthFileCredential,
                   let authPath = account.effectiveAuthPath
             else { continue }
             let expanded = NSString(string: authPath).expandingTildeInPath
-            guard let data = try? bookmarkStore.readData(for: expanded) else { continue }
+            guard let data = try? bookmarkStore.readData(for: expanded) else {
+                unreadable.insert(account.id)
+                continue
+            }
             do {
                 try credentialStore.save(data, accountID: account.id)
             } catch {
                 unsaved[account.id] = data
             }
         }
-        return unsaved
+        return (unsaved, unreadable)
+    }
+
+    /// Lets the app re-save access to sign-in files the background agent cannot read, then reads them again,
+    /// so a renewal Codex wrote is used before any usage read instead of showing a stale sign-in (#1214).
+    private func importConfiguredAuthFilesRenewingAccess(now: Date) async -> [String: Data] {
+        var result = importConfiguredAuthFiles(now: now)
+        guard let authFileAccessRenewal, await authFileAccessRenewal(result.unreadable) else { return result.unsaved }
+        for _ in 0..<authFileAccessRenewalAttempts {
+            try? await Task.sleep(for: authFileAccessRenewalInterval)
+            result = importConfiguredAuthFiles(now: now)
+            if result.unreadable.isEmpty { break }
+        }
+        return result.unsaved
     }
 
     public func loadHistory(query: SnapshotStoreQuery = SnapshotStoreQuery()) -> [StoredUsageSnapshot] {
@@ -657,7 +689,7 @@ public struct SnapshotRefreshService: Sendable {
     public func refresh(now: Date = Date()) async throws -> SnapshotRefreshOutcome {
         try await companionSyncPublisher?.receiveGlobalRemovals(accountStore: accountStore,
             storedSnapshot: stores.primary.loadCurrent().snapshot, now: now)
-        let unsavedAuthFiles = importConfiguredAuthFiles(now: now)
+        let unsavedAuthFiles = await importConfiguredAuthFilesRenewingAccess(now: now)
         let accountResult = accountStore.load(now: now)
         let enabledAccountCount = accountResult.document.accounts.filter(\.isEnabled).count
         let previousLoadResult = stores.primary.loadCurrent()
