@@ -51,6 +51,15 @@ struct ContextPanelRefreshAgent {
         let runner = SnapshotRefreshRunner(service: .appDefault(
             companionRemoteStore: CompanionCloudKitSyncStoreFactory.make(),
             renewsStaleBookmarks: false,
+            codexSignInRecovery: CodexSignInRecovery {
+                if NSRunningApplication.runningApplications(withBundleIdentifier: ContextPanelLocations.appBundleID).isEmpty {
+                    await ContextPanelMainApp.launchInBackground(purpose: "Codex sign-in", hides: true)
+                } else {
+                    notifyContextPanelWidgetSnapshotUpdated()
+                }
+                // The app imports on launch or on receipt of the snapshot notification.
+                try? await Task.sleep(for: .seconds(4))
+            },
             snapshotDidChange: {
                 WidgetCenter.shared.reloadTimelines(ofKind: ContextPanelWidgetIdentity.kind)
                 notifyContextPanelWidgetSnapshotUpdated()
@@ -500,33 +509,38 @@ private struct LimitWarningNotificationService {
             userInfo: nil,
             deliverImmediately: true
         )
-        await launchMainAppForPendingNotifications()
+        await ContextPanelMainApp.launchInBackground(purpose: "pending limit warnings")
     }
 
-    private func launchMainAppForPendingNotifications() async {
-        guard let appURL = mainAppURLForPendingNotifications() else {
-            fputs("ContextPanelRefreshAgent: Context Panel app could not be located for pending limit warnings\n", stderr)
+    private func loadPersistedSnapshot() -> StoredUsageSnapshot? {
+        JSONSnapshotStore(
+            rootDirectory: ContextPanelLocations.snapshotDirectory(appGroupID: ContextPanelLocations.appGroupID)
+        ).loadCurrent().snapshot
+    }
+}
+
+private enum ContextPanelMainApp {
+    static func launchInBackground(purpose: String, hides: Bool = false) async {
+        guard let appURL = containingMainAppURL() ?? canonicalInstalledMainAppURL() else {
+            fputs("ContextPanelRefreshAgent: Context Panel app could not be located for \(purpose)\n", stderr)
             return
         }
 
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
+        configuration.hides = hides
         configuration.addsToRecentItems = false
         await withCheckedContinuation { continuation in
             NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { _, error in
                 if let error {
-                    fputs("ContextPanelRefreshAgent: Context Panel app launch failed for pending limit warnings: \(ConnectorRedactor.safeErrorDescription(error))\n", stderr)
+                    fputs("ContextPanelRefreshAgent: Context Panel app launch failed for \(purpose): \(ConnectorRedactor.safeErrorDescription(error))\n", stderr)
                 }
                 continuation.resume()
             }
         }
     }
 
-    private func mainAppURLForPendingNotifications() -> URL? {
-        containingMainAppURL() ?? canonicalInstalledMainAppURL()
-    }
-
-    private func containingMainAppURL() -> URL? {
+    private static func containingMainAppURL() -> URL? {
         let appURL = Bundle.main.bundleURL
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -535,21 +549,15 @@ private struct LimitWarningNotificationService {
         return isContextPanelApp(at: appURL) ? appURL : nil
     }
 
-    private func canonicalInstalledMainAppURL() -> URL? {
+    private static func canonicalInstalledMainAppURL() -> URL? {
         let appURL = URL(fileURLWithPath: "/Applications/Context Panel.app", isDirectory: true)
         return isContextPanelApp(at: appURL) ? appURL : nil
     }
 
-    private func isContextPanelApp(at url: URL) -> Bool {
+    private static func isContextPanelApp(at url: URL) -> Bool {
         guard url.lastPathComponent == "Context Panel.app" else { return false }
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         return Bundle(url: url)?.bundleIdentifier == ContextPanelLocations.appBundleID
-    }
-
-    private func loadPersistedSnapshot() -> StoredUsageSnapshot? {
-        JSONSnapshotStore(
-            rootDirectory: ContextPanelLocations.snapshotDirectory(appGroupID: ContextPanelLocations.appGroupID)
-        ).loadCurrent().snapshot
     }
 }
 

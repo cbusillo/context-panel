@@ -216,10 +216,13 @@ back to unrelated top-level tokens. Unsupported API-key and unreadable rows are
 skipped without discarding valid ChatGPT siblings. Multiple independently
 configured client/auth sources remain supported
 and the same ChatGPT account across sources is deduplicated. Context Panel does
-not rotate client refresh tokens. A usage-service 401/403 means the usage read's
-sign-in was rejected, not proof that a renewal key, subscription or account
-access was revoked. The row calmly says **Codex sign-in expired** and retains
-its last good measurements, with their original observation time and freshness.
+not rotate client refresh tokens. When a usage read rejects a sign-in whose
+access token has expired, the background refresh agent asks the Mac app to
+read the latest Codex sign-in. It waits four seconds and retries that account
+before publishing the reading. It starts the app in the background if closed.
+A sign-in that still comes back expired shows **Signed out of Codex**.
+A rejection before expiry or with unknown expiry asks the user to check the
+sign-in. Both retain their last good measurements and original observation time.
 Those saved measurements remain eligible for launch selection alongside healthy
 accounts; missing or unknown capacity and limits exhausted before their reset
 still cannot supply a launch.

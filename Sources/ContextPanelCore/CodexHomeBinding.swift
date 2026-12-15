@@ -5,7 +5,7 @@ public enum CodexHomeBindingError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .missingAuthFile: "Select a Codex home containing a regular auth.json file. For a symbolic login file, use Select File to authorize its target."
+        case .missingAuthFile: "Choose the folder Codex uses to save this account's sign-in. If the sign-in file is a link, use Select File and choose the original file."
         case .sharedHome: "This Codex home is already assigned to another enabled account. Change that account’s home or remove its panel entry before reusing it."
         }
     }

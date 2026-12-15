@@ -351,7 +351,7 @@ public struct ProviderAccessAlert: Equatable, Identifiable, Sendable {
             "\(provider.accessProductName) close to limit"
         case .available:
             "\(provider.accessProductName) available"
-        case .unknown, .signInExpired:
+        case .unknown, .signInExpired, .signInRejected:
             "\(provider.accessProductName) availability unknown"
         }
     }
@@ -369,7 +369,7 @@ public struct ProviderAccessAlert: Equatable, Identifiable, Sendable {
             "Provider capacity is close to a limit"
         case .available:
             "Provider access is available"
-        case .unknown, .signInExpired:
+        case .unknown, .signInExpired, .signInRejected:
             "Provider access is unknown"
         }
     }
@@ -378,7 +378,7 @@ public struct ProviderAccessAlert: Equatable, Identifiable, Sendable {
         switch accessState.kind {
         case .degraded:
             .close
-        case .available, .pressure, .blockedUntilReset, .paidFallbackActive, .unknown, .signInExpired:
+        case .available, .pressure, .blockedUntilReset, .paidFallbackActive, .unknown, .signInExpired, .signInRejected:
             accessState.statusContribution ?? .unknown
         }
     }
@@ -426,10 +426,10 @@ extension Array where Element == StoredProviderReport {
                 }
             case .degraded:
                 !matchingExpiredLimits.isEmpty
-            case .available, .pressure, .unknown, .signInExpired:
+            case .available, .pressure, .unknown, .signInExpired, .signInRejected:
                 false
             }
-            return (snapshotIsStale && report.accessState.kind != .signInExpired) || resetRefreshIsDue
+            return (snapshotIsStale && !report.accessState.kind.isSignInFailure) || resetRefreshIsDue
                 ? report.withAccessState(.unknown)
                 : report
         }
@@ -456,7 +456,7 @@ private extension ProviderAccessState.Kind {
             2
         case .degraded:
             1
-        case .available, .pressure, .unknown, .signInExpired:
+        case .available, .pressure, .unknown, .signInExpired, .signInRejected:
             0
         }
     }
@@ -497,7 +497,7 @@ public extension Collection where Element == StoredProviderReport {
 public extension StoredProviderReport {
     var requiresCredentialReconnect: Bool {
         guard status == .failure else { return false }
-        return switch RefreshFailureCategory(errorMessage: errorMessage) {
+        return switch RefreshFailureCategory(errorMessage: errorMessage, accessState: accessState) {
         case .oauthInvalidClient, .oauthExpired, .oauthMissingRefreshToken, .credentialFormat, .missingAuth:
             true
         case .none, .providerAuthorization, .httpFailure, .rateLimited, .decoding, .processFailure, .filePermission, .unknown:
@@ -506,7 +506,10 @@ public extension StoredProviderReport {
     }
 
     var userFacingErrorMessage: String? {
-        guard let errorMessage else { return nil }
+        if provider == .openAI, accessState.kind == .signInExpired {
+            let name = ConnectorRedactor.safeErrorDescription(accountName, preservingTypedEmail: true)
+            return AccountTerms.codexSignInInstructions(account: name.isEmpty ? "this account" : name)
+        }
         return errorMessage
     }
 }

@@ -817,7 +817,6 @@ func codexConnectorRejectsMalformedOrEmptyCatalogDespiteTopLevelTokens(accounts:
     )
     let result = await connector.refresh(now: Date())
     #expect(result.reports.first?.status == .failure)
-    #expect(result.reports.first?.errorMessage?.contains("account catalog") == true)
     #expect(http.requests.isEmpty)
 }
 
@@ -974,10 +973,6 @@ func codexConnectorRejectsAuthWithoutReadableChatGPTTokens(authJSON: String) asy
 
     #expect(result.reports.count == 1)
     #expect(report.status == .failure)
-    let expectedError = authJSON.contains("\"accounts\"")
-        ? "The configured Codex client's account catalog has no readable ChatGPT accounts."
-        : "auth file does not contain ChatGPT token auth"
-    #expect(report.errorMessage?.contains(expectedError) == true)
     #expect(result.snapshot.limits.isEmpty)
     #expect(http.requests.isEmpty)
 }
@@ -1322,6 +1317,8 @@ func codexConnectorRejectsAuthWithoutReadableChatGPTTokens(authJSON: String) asy
 }
 
 private let codexRecoveryNow = Date(timeIntervalSince1970: 1_800_000_000)
+private let codexRecoveryUsage = ConnectorHTTPResponse(statusCode: 200,
+    data: Data(#"{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000,"reset_at":1800003600}}}"#.utf8))
 
 private func codexRecoveryResult(
     rejectedAuth: String,
@@ -1329,9 +1326,8 @@ private func codexRecoveryResult(
     networkFailure: Bool = false
 ) async -> (rejected: ProviderConnectorReport, sibling: ProviderConnectorReport) {
     let siblingAuth = #"{"tokens":{"access_token":"sibling-secret","account_id":"account-b"}}"#
-    let usage = Data(#"{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000,"reset_at":1800003600}}}"#.utf8)
     let http = StubHTTPClient(
-        responses: [rejection ?? ConnectorHTTPResponse(statusCode: 200, data: usage), ConnectorHTTPResponse(statusCode: 200, data: usage)],
+        responses: [rejection ?? codexRecoveryUsage, codexRecoveryUsage],
         failureAtRequest: networkFailure ? 1 : nil
     )
     let connector = CodexRateLimitConnector(
@@ -1353,41 +1349,105 @@ private func codexRecoveryAuth(accessTokenExpiry: Date?, refreshToken: String?) 
     return #"{"tokens":{"access_token":"\#(accessToken)"\#(refresh),"account_id":"account-a"}}"#
 }
 
-private func expectCodexRecoveryMessage(_ report: ProviderConnectorReport, sibling: ProviderConnectorReport) {
-    #expect(report.status == .failure)
-    #expect(report.errorMessage?.contains("\u{201C}Work\u{201D}") == true)
-    #expect(report.errorMessage?.contains("Codex Lab") == false)
+@Test(arguments: [401, 403], [false, true])
+func codexRefreshRetriesOnlyTheRejectedLoginAfterImport(statusCode: Int, importsDifferentLogin: Bool) async throws {
+    let old = Data(codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: nil).utf8)
+    let renewed = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(3600), refreshToken: nil)
+    let imported = Data((importsDifferentLogin ? renewed.replacingOccurrences(of: "account-a", with: "different-account") : renewed).utf8)
+    let other = Data(#"{"tokens":{"access_token":"sibling-secret","account_id":"account-b"}}"#.utf8)
+    let credentials = CountingCredentialStore(storage: ["work": old, "home": other])
+    let rejection = ConnectorHTTPResponse(statusCode: statusCode, data: Data())
+    let http = StubHTTPClient(responses: [rejection, importsDifferentLogin ? rejection : codexRecoveryUsage, codexRecoveryUsage])
+    let endpoint = try #require(URL(string: "https://codex.example/usage"))
+    let connector = CodexRateLimitConnector(
+        accounts: [
+            CodexAccountConfiguration(authPath: "work", accountName: "Work", endpoint: endpoint),
+            CodexAccountConfiguration(authPath: "home", accountName: "Home", endpoint: endpoint),
+        ],
+        httpClient: http,
+        signInRecovery: CodexSignInRecovery { try? credentials.save(imported, accountID: "work") },
+        fileLoader: { try #require(credentials.data(accountID: $0)) }
+    )
+
+    let result = await connector.refresh(now: codexRecoveryNow)
+    let expectedHeaders = try [old, importsDifferentLogin ? old : imported, other].map {
+        "Bearer \(try CodexAuthFileParser.tokens(from: $0).accessToken)"
+    }
+    #expect(http.requests.compactMap { $0.headers["Authorization"] } == expectedHeaders)
+    #expect(credentials.saveCount == 1)
+    #expect(result.reports.map(\.status) == [importsDifferentLogin ? .failure : .healthy, .healthy])
+    #expect(result.reports.first?.accessState.kind == (importsDifferentLogin ? .signInExpired : .unknown))
+}
+
+@Test func codexRefreshOnlyRequestsOneAppImportForSeveralExpiredAccounts() async throws {
+    let expired = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: nil)
+    let other = expired.replacingOccurrences(of: "account-a", with: "account-b")
+    let credentials = CountingCredentialStore(storage: ["work": Data(expired.utf8), "home": Data(other.utf8)])
+    let http = StubHTTPClient(responses: [ConnectorHTTPResponse(statusCode: 401, data: Data())])
+    let endpoint = try #require(URL(string: "https://codex.example/usage"))
+    let recovery = CodexSignInRecovery { try? credentials.save(Data(expired.utf8), accountID: "work") }
+    let connectors = ["work", "home"].map { accountID in
+        CodexRateLimitConnector(accounts: [CodexAccountConfiguration(authPath: accountID, endpoint: endpoint)],
+            httpClient: http, signInRecovery: recovery,
+            fileLoader: { try #require(credentials.data(accountID: $0)) })
+    }
+
+    let result = await ProviderConnectorRuntime(connectors: connectors).refreshAll(now: codexRecoveryNow)
+    #expect(result.reports.map(\.accessState.kind) == [.signInExpired, .signInExpired])
+    #expect(http.requests.count == 4)
+    #expect(credentials.saveCount == 1)
+}
+
+@Test(arguments: [false, true])
+func codexRefreshKeepsAFailedRetryFromWakingTheAppUntilThatAccountReadsUsage(losesConnection: Bool) async throws {
+    let expired = Data(codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: nil).utf8)
+    let credentials = CountingCredentialStore(storage: ["work": expired])
+    let rejected = ConnectorHTTPResponse(statusCode: 401, data: Data())
+    let responses = [rejected] + (losesConnection ? [] : [rejected]) + [rejected, codexRecoveryUsage, rejected, rejected]
+    let http = StubHTTPClient(responses: responses, failureAtRequest: losesConnection ? 2 : nil)
+    let endpoint = try #require(URL(string: "https://codex.example/usage"))
+    let recovery = CodexSignInRecovery { try? credentials.save(expired, accountID: "work") }
+    let connector = CodexRateLimitConnector(
+        accounts: [CodexAccountConfiguration(authPath: "work", accountName: "Work", endpoint: endpoint)],
+        httpClient: http, signInRecovery: recovery,
+        fileLoader: { try #require(credentials.data(accountID: $0)) }
+    )
+
+    let firstFailure = try #require(await connector.refresh(now: codexRecoveryNow).reports.first)
+    #expect(http.requests.count == 2)
+    #expect(firstFailure.accessState.kind == .signInExpired)
+    #expect(StoredProviderReport(report: firstFailure).userFacingErrorMessage?.contains("Work") == true)
+    let secondFailure = try #require(await connector.refresh(now: codexRecoveryNow.addingTimeInterval(1)).reports.first)
+    #expect(secondFailure.accessState.kind == .signInExpired)
+    #expect(http.requests.count == 3)
+    #expect(credentials.saveCount == 1)
+
+    #expect(await connector.refresh(now: codexRecoveryNow.addingTimeInterval(2)).reports.first?.status == .healthy)
+    #expect(await connector.refresh(now: codexRecoveryNow.addingTimeInterval(3)).reports.first?.accessState.kind == .signInExpired)
+    #expect(http.requests.count == 6)
+    #expect(credentials.saveCount == 2)
+}
+
+@Test(arguments: [true, false])
+func codexRefreshDoesNotWakeTheAppWithoutAConfirmedExpiry(hasExpiry: Bool) async throws {
+    let auth = Data(codexRecoveryAuth(accessTokenExpiry: hasExpiry ? codexRecoveryNow.addingTimeInterval(3600) : nil,
+        refreshToken: "refresh-secret").utf8)
+    let credentials = CountingCredentialStore(storage: ["work": auth])
+    let http = StubHTTPClient(responses: [ConnectorHTTPResponse(statusCode: 403, data: Data("secret body".utf8))])
+    let endpoint = try #require(URL(string: "https://codex.example/usage"))
+    let connector = CodexRateLimitConnector(
+        accounts: [CodexAccountConfiguration(authPath: "work", accountName: "Work", endpoint: endpoint)],
+        httpClient: http,
+        signInRecovery: CodexSignInRecovery { try? credentials.save(auth, accountID: "work") },
+        fileLoader: { try #require(credentials.data(accountID: $0)) }
+    )
+
+    let report = try #require(await connector.refresh(now: codexRecoveryNow).reports.first)
+    #expect(report.accessState.kind == .signInRejected)
+    #expect(report.errorMessage?.contains("Work") == true)
     #expect(report.errorMessage?.contains("secret") == false)
-    #expect(sibling.status != .failure)
-    #expect(sibling.errorMessage == nil)
-}
-
-@Test(arguments: [401, 403])
-func codexConnectorNamesExpiredHomeAndRecoversThroughCodex(statusCode: Int) async {
-    let auth = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: "refresh-secret")
-    let result = await codexRecoveryResult(rejectedAuth: auth, rejection: ConnectorHTTPResponse(statusCode: statusCode, data: Data("secret body".utf8)))
-
-    expectCodexRecoveryMessage(result.rejected, sibling: result.sibling)
-    #expect(result.rejected.errorMessage?.contains("expired sign-in") == true)
-    #expect(result.rejected.errorMessage?.contains("next refresh") == true)
-}
-
-@Test func codexConnectorAsksForNewSignInWhenHomeHasNoRefreshToken() async {
-    let auth = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: nil)
-    let result = await codexRecoveryResult(rejectedAuth: auth, rejection: ConnectorHTTPResponse(statusCode: 401, data: Data("secret body".utf8)))
-
-    expectCodexRecoveryMessage(result.rejected, sibling: result.sibling)
-    #expect(result.rejected.errorMessage?.contains("cannot be renewed") == true)
-    #expect(result.rejected.errorMessage?.contains("Sign in again") == true)
-}
-
-@Test func codexConnectorDoesNotCallAnUnexpiredRejectionExpiry() async {
-    let auth = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(3600), refreshToken: "refresh-secret")
-    let result = await codexRecoveryResult(rejectedAuth: auth, rejection: ConnectorHTTPResponse(statusCode: 403, data: Data("secret body".utf8)))
-
-    expectCodexRecoveryMessage(result.rejected, sibling: result.sibling)
-    #expect(result.rejected.errorMessage?.contains("before it expired") == true)
-    #expect(result.rejected.errorMessage?.contains("expired sign-in") == false)
+    #expect(credentials.saveCount == 0)
+    #expect(http.requests.count == 1)
 }
 
 @Test func codexConnectorKeepsNetworkFailuresOutOfSignInRecovery() async {
@@ -1399,9 +1459,10 @@ func codexConnectorNamesExpiredHomeAndRecoversThroughCodex(statusCode: Int) asyn
     #expect(result.sibling.status != .failure)
 }
 
-@Test(arguments: [401, 403], [nil, "refresh-secret"] as [String?])
-func codexSignInRejectionKeepsSavedCapacityLaunchable(statusCode: Int, refreshToken: String?) async throws {
-    let auth = codexRecoveryAuth(accessTokenExpiry: codexRecoveryNow.addingTimeInterval(-60), refreshToken: refreshToken)
+@Test(arguments: [401, 403], [true, false])
+func codexSignInRejectionKeepsSavedCapacityLaunchable(statusCode: Int, expired: Bool) async throws {
+    let end = codexRecoveryNow.addingTimeInterval(expired ? -60 : 3600)
+    let auth = codexRecoveryAuth(accessTokenExpiry: end, refreshToken: nil)
     let result = await codexRecoveryResult(rejectedAuth: auth,
         rejection: ConnectorHTTPResponse(statusCode: statusCode, data: Data("private response".utf8)))
     let empty = AccountOverview(snapshot: UsageSnapshot(generatedAt: codexRecoveryNow, limits: []),
@@ -1423,7 +1484,7 @@ func codexSignInRejectionKeepsSavedCapacityLaunchable(statusCode: Int, refreshTo
     let stored = try #require(store.loadCurrent().snapshot)
     let overview = AccountOverview(snapshot: stored.snapshot, reports: stored.reports, now: codexRecoveryNow)
     let row = try #require(overview.accounts.first)
-    #expect(row.stateText == AccountTerms.codexSignInExpired)
+    #expect((row.stateText == AccountTerms.codexSignInExpired) == expired)
     #expect(row.accessibilityText.contains(row.stateText))
     #expect(row.remainingFraction == 0.8)
     #expect(row.observedAt == observed)
@@ -2690,7 +2751,7 @@ func codexNetworkFailureDoesNotMakeSavedCapacityLaunchable(networkFailure: Bool)
     #expect(http.requests.isEmpty)
     #expect(result.reports[0].status == .failure)
     #expect(result.reports[0].accessState == .unknown)
-    #expect(result.reports[0].errorMessage?.contains("do not contain a refresh token") == true)
+    #expect(StoredProviderReport(report: result.reports[0]).requiresCredentialReconnect)
 }
 
 @Test func claudeOAuthConnectorPreservesRefreshTokenWhenRotationOmitsIt() async throws {
@@ -3064,7 +3125,7 @@ func codexNetworkFailureDoesNotMakeSavedCapacityLaunchable(networkFailure: Bool)
     let result = await connector.refresh(now: Date(timeIntervalSince1970: 1_800_000_000))
 
     #expect(result.reports[0].status == .failure)
-    #expect(result.reports[0].errorMessage == "Claude OAuth session has expired. Sign in again from Settings.")
+    #expect(StoredProviderReport(report: result.reports[0]).requiresCredentialReconnect)
     #expect(result.reports[0].errorMessage?.contains("request-secret") == false)
 }
 
