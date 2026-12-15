@@ -930,7 +930,7 @@ enum RefreshDiagnostics {
         previousSummary: PreviousLimitSummary
     ) {
         refreshDiagnosticsLogger.notice(
-            "provider report provider=\(report.provider.rawValue, privacy: .public) ordinal=\(ordinal, privacy: .public) status=\(report.status.rawValue, privacy: .public) limits=\(report.limits.count, privacy: .public) failureCategory=\(RefreshFailureCategory(errorMessage: report.errorMessage).rawValue, privacy: .public) previousLimits=\(previousSummary.count, privacy: .public) previousLimited=\(previousSummary.limitedCount, privacy: .public) previousMaxUsedPercent=\(previousSummary.maxUsedPercentDescription, privacy: .public) previousSoonestReset=\(previousSummary.soonestResetDescription, privacy: .public)"
+            "provider report provider=\(report.provider.rawValue, privacy: .public) ordinal=\(ordinal, privacy: .public) status=\(report.status.rawValue, privacy: .public) limits=\(report.limits.count, privacy: .public) failureCategory=\(RefreshFailureCategory(errorMessage: report.errorMessage, accessState: report.accessState).rawValue, privacy: .public) previousLimits=\(previousSummary.count, privacy: .public) previousLimited=\(previousSummary.limitedCount, privacy: .public) previousMaxUsedPercent=\(previousSummary.maxUsedPercentDescription, privacy: .public) previousSoonestReset=\(previousSummary.soonestResetDescription, privacy: .public)"
         )
     }
 
@@ -1008,7 +1008,11 @@ enum RefreshFailureCategory: String {
     case filePermission
     case unknown
 
-    init(errorMessage: String?) {
+    init(errorMessage: String?, accessState: ProviderAccessState = .unknown) {
+        if accessState.kind.isSignInFailure {
+            self = .providerAuthorization
+            return
+        }
         guard let message = errorMessage?.lowercased(), !message.isEmpty else {
             self = .none
             return

@@ -386,31 +386,33 @@ public struct CodexAccountConfiguration: Equatable, Sendable {
     }
 }
 
-/// Shares an app import across concurrent failures and remembers attempts between agent refreshes.
+/// Reuses one app import per refresh and remembers failed retries between refreshes.
 public actor CodexSignInRecovery {
     private let requestImport: @Sendable () async -> Void
-    private var attemptedAccounts: Set<String> = []
-    private var pendingImport: Task<Void, Never>?
+    private var failedAccounts: Set<String> = []
+    private var lastImportRefresh: Date?
 
     public init(requestImport: @escaping @Sendable () async -> Void) {
         self.requestImport = requestImport
     }
 
-    func requestRetry(for accountID: String) async -> Bool {
-        guard !Task.isCancelled, attemptedAccounts.insert(accountID).inserted else { return false }
-        if let pendingImport {
-            await pendingImport.value
-        } else {
-            let task = Task { [requestImport] in await requestImport() }
-            pendingImport = task
-            await task.value
-            pendingImport = nil
+    func requestRetry(for accountID: String, refreshStartedAt: Date) async throws -> Bool {
+        try Task.checkCancellation()
+        guard !failedAccounts.contains(accountID) else { return false }
+        if lastImportRefresh != refreshStartedAt {
+            await requestImport()
+            try Task.checkCancellation()
+            lastImportRefresh = refreshStartedAt
         }
-        return !Task.isCancelled
+        return true
+    }
+
+    func didFailRetry(for accountID: String) {
+        failedAccounts.insert(accountID)
     }
 
     func didReadUsage(for accountID: String) {
-        attemptedAccounts.remove(accountID)
+        failedAccounts.remove(accountID)
     }
 }
 
@@ -639,7 +641,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
         let recoveryID = "\(sourceID):\(localAccountID)"
         var response = try await usageResponse(endpoint: account.endpoint, auth: auth)
         if isRejectedSignIn(response), isExpired(auth, now: now),
-           await signInRecovery?.requestRetry(for: recoveryID) == true {
+           let signInRecovery, try await signInRecovery.requestRetry(for: recoveryID, refreshStartedAt: now) {
             // The app has had time to import. Read only the same login, even if the
             // user's selected Codex login or the order of the catalog has changed.
             let records = try? CodexAuthFileParser.authRecords(
@@ -651,7 +653,19 @@ public struct CodexRateLimitConnector: ProviderConnector {
                     && canonicalProviderAccountID(from: $0.tokens) == canonicalProviderAccountID(from: record.tokens)
                     && identityMaterial(auth: $0.tokens)?.localHistoryID(configurationID: sourceID) == seat
             })?.tokens ?? auth
-            response = try await usageResponse(endpoint: account.endpoint, auth: auth)
+            do {
+                response = try await usageResponse(endpoint: account.endpoint, auth: auth)
+            } catch {
+                try Task.checkCancellation()
+                await signInRecovery.didFailRetry(for: recoveryID)
+                if isExpired(auth, now: now) {
+                    throw codexUsageAuthorizationError(auth: auth, homeName: homeName, now: now)
+                }
+                throw error
+            }
+            if !(200..<300).contains(response.statusCode) {
+                await signInRecovery.didFailRetry(for: recoveryID)
+            }
         }
         guard (200..<300).contains(response.statusCode) else {
             if isRejectedSignIn(response) {
@@ -676,11 +690,11 @@ public struct CodexRateLimitConnector: ProviderConnector {
     }
 
     private func codexUsageAuthorizationError(auth: CodexAuthTokens, homeName: String, now: Date) -> CodexUsageSignInError {
+        if isExpired(auth, now: now) {
+            return CodexUsageSignInError(expired: true, errorDescription: "Codex rejected an expired sign-in.")
+        }
         let name = ConnectorRedactor.safeErrorDescription(homeName)
         let account = !name.isEmpty && name == homeName ? "“\(name)”" : "this account"
-        if isExpired(auth, now: now) {
-            return CodexUsageSignInError(expired: true, errorDescription: AccountTerms.codexSignInInstructions(account: account))
-        }
         let message = "Codex rejected the sign-in for \(account). Open Codex with that account and check that you're signed in."
         return CodexUsageSignInError(expired: false, errorDescription: message)
     }

@@ -497,7 +497,7 @@ public extension Collection where Element == StoredProviderReport {
 public extension StoredProviderReport {
     var requiresCredentialReconnect: Bool {
         guard status == .failure else { return false }
-        return switch RefreshFailureCategory(errorMessage: errorMessage) {
+        return switch RefreshFailureCategory(errorMessage: errorMessage, accessState: accessState) {
         case .oauthInvalidClient, .oauthExpired, .oauthMissingRefreshToken, .credentialFormat, .missingAuth:
             true
         case .none, .providerAuthorization, .httpFailure, .rateLimited, .decoding, .processFailure, .filePermission, .unknown:

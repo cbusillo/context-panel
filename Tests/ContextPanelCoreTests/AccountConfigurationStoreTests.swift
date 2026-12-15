@@ -640,8 +640,7 @@ func accountConfigurationStoreOnlyAddsChoicesForRecognizedLegacyDefault(id: Stri
     let result = await ProviderConnectorRuntime(connectors: connectors).refreshAll(now: Date(timeIntervalSince1970: 0))
 
     #expect(result.reports.count == 1)
-    #expect(result.reports[0].errorMessage?.contains("permission") != true)
-    #expect(result.reports[0].errorMessage?.contains("token auth") == true)
+    #expect(RefreshFailureCategory(errorMessage: result.reports[0].errorMessage) == .credentialFormat)
 }
 
 @Test func sandboxedAuthLoaderFallsBackWhenCredentialStoreThrows() async throws {
@@ -665,8 +664,7 @@ func accountConfigurationStoreOnlyAddsChoicesForRecognizedLegacyDefault(id: Stri
     let result = await ProviderConnectorRuntime(connectors: connectors).refreshAll(now: Date(timeIntervalSince1970: 0))
 
     #expect(result.reports.count == 1)
-    #expect(result.reports[0].errorMessage?.contains("Keychain") != true)
-    #expect(result.reports[0].errorMessage?.contains("token auth") == true)
+    #expect(RefreshFailureCategory(errorMessage: result.reports[0].errorMessage) == .credentialFormat)
 }
 
 @Test func authLoaderCanReadDirectlyWhenBookmarksAreOptional() async throws {
@@ -689,8 +687,7 @@ func accountConfigurationStoreOnlyAddsChoicesForRecognizedLegacyDefault(id: Stri
     let result = await ProviderConnectorRuntime(connectors: connectors).refreshAll(now: Date(timeIntervalSince1970: 0))
 
     #expect(result.reports.count == 1)
-    #expect(result.reports[0].errorMessage?.contains("permission") != true)
-    #expect(result.reports[0].errorMessage?.contains("token auth") == true)
+    #expect(RefreshFailureCategory(errorMessage: result.reports[0].errorMessage) == .credentialFormat)
 }
 
 @Test func localAccountConfigurationUsesConfiguredCodexAuthPathWithoutProbing() throws {

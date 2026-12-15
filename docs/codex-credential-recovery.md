@@ -67,6 +67,7 @@ The source shows how a renewed credential reaches the connector:
   passed, the refresh agent posts the existing snapshot notification to the
   app or starts it in the background. It waits four seconds, reloads the
   imported sign-in, and retries only the rejected account before publishing.
+  Other rejected accounts in that refresh reuse the same import.
   A failed retry won't wake the app for that account again in the same agent
   process until a usage request for it succeeds.
 - If the sign-in still comes back expired, the row says **Signed out of Codex**.
