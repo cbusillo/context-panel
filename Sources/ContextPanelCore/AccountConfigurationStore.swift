@@ -518,7 +518,8 @@ public enum AccountConnectorFactory {
         credentialStore: (any ProviderCredentialStoring)? = nil,
         googleAntigravitySnapshotLoader: (any GoogleAntigravityQuotaSnapshotLoading)? = nil,
         requiresBookmarkedAuthFiles: Bool = ContextPanelLocations.isRunningInAppSandbox,
-        identityResolver: ProviderAccountIdentityResolver? = nil
+        identityResolver: ProviderAccountIdentityResolver? = nil,
+        codexSignInRecovery: CodexSignInRecovery? = nil
     ) -> [any ProviderConnector] {
         var hasGoogleAntigravityConnector = false
         return document.accounts.compactMap { account -> (any ProviderConnector)? in
@@ -547,6 +548,7 @@ public enum AccountConnectorFactory {
                         accountAliases: account.accountAliases ?? [:]
                     )],
                     identityResolver: identityResolver,
+                    signInRecovery: codexSignInRecovery,
                     fileLoader: authFileLoader
                 )
             case .googleAntigravityQuota:

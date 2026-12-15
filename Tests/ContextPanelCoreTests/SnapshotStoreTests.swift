@@ -1915,7 +1915,7 @@ import Testing
     let root = try temporaryDirectory()
     let accountStore = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
     let bookmarkStore = SecureFileBookmarkStore(storeURL: root.appending(path: "bookmarks.json"))
-    // Both copies fail locally with different messages, so no usage request is sent.
+    // Both copies fail locally in different ways, so no usage request is sent.
     let stale = Data(#"{"accounts":1}"#.utf8)
     let renewed = Data(#"{}"#.utf8)
     let credentialStore = SaveFailingProviderCredentialStore(
@@ -1942,11 +1942,11 @@ import Testing
 
     let outcome = try await service.refresh(now: Date(timeIntervalSince1970: 200))
 
-    let messages = Dictionary(uniqueKeysWithValues: outcome.refreshResult.reports.compactMap { report in
-        report.configuredAccountID.map { ($0, report.errorMessage ?? "") }
+    let failures = Dictionary(uniqueKeysWithValues: outcome.refreshResult.reports.compactMap { report in
+        report.configuredAccountID.map { ($0, RefreshFailureCategory(errorMessage: report.errorMessage)) }
     })
-    #expect(messages["unsaved"]?.contains("token auth") == true)
-    #expect(messages["sibling"]?.contains("token auth") == true)
+    #expect(failures["unsaved"] == .credentialFormat)
+    #expect(failures["sibling"] == .credentialFormat)
     #expect(try credentialStore.load(accountID: "unsaved") == stale)
     #expect(try credentialStore.load(accountID: "sibling") == renewed)
 }

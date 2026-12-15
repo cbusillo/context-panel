@@ -49,6 +49,9 @@ public struct ProviderAccessState: Codable, Equatable, Sendable {
         case unknown
         case degraded
         case signInExpired
+        case signInRejected
+
+        var isSignInFailure: Bool { self == .signInExpired || self == .signInRejected }
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
@@ -76,7 +79,7 @@ public struct ProviderAccessState: Codable, Equatable, Sendable {
         self.resetsAt = switch kind {
         case .blockedUntilReset, .paidFallbackActive:
             resetsAt
-        case .available, .pressure, .unknown, .degraded, .signInExpired:
+        case .available, .pressure, .unknown, .degraded, .signInExpired, .signInRejected:
             nil
         }
     }
@@ -91,7 +94,7 @@ public struct ProviderAccessState: Codable, Equatable, Sendable {
 
     public var statusContribution: UsageStatus? {
         switch kind {
-        case .available, .unknown, .signInExpired:
+        case .available, .unknown, .signInExpired, .signInRejected:
             nil
         case .pressure, .paidFallbackActive:
             .close
@@ -106,13 +109,13 @@ public struct ProviderAccessState: Codable, Equatable, Sendable {
         switch kind {
         case .blockedUntilReset, .paidFallbackActive, .degraded:
             true
-        case .available, .pressure, .unknown, .signInExpired:
+        case .available, .pressure, .unknown, .signInExpired, .signInRejected:
             false
         }
     }
 
     public func retainingCurrentProviderObservation(for status: UsageStatus) -> ProviderAccessState {
-        if kind == .signInExpired, status == .failure || status == .stale { return self }
+        if kind.isSignInFailure, status == .failure || status == .stale { return self }
         return switch status {
         case .healthy, .close, .limited:
             self

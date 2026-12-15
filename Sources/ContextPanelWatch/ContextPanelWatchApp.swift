@@ -404,7 +404,7 @@ private struct WatchProviderAccessSection: View {
             alert.usesUsageCredits ? "ticket.fill" : "dollarsign.circle.fill"
         case .degraded:
             "questionmark.circle.fill"
-        case .available, .pressure, .unknown, .signInExpired:
+        case .available, .pressure, .unknown, .signInExpired, .signInRejected:
             "circle.fill"
         }
     }

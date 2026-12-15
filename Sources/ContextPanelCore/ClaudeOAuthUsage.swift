@@ -276,6 +276,8 @@ public struct ClaudeOAuthCodeExchangeService: Sendable {
 
 public struct ClaudeOAuthUsageConnector: ProviderConnector {
     public let provider: Provider = .anthropic
+    static let signedOutMessage = "You've been signed out of Claude. Open Settings and sign in to Claude again."
+    static let needsNewSignInMessage = "Open Settings and sign in to Claude again so Context Panel can keep reading usage."
 
     private let accounts: [ClaudeOAuthAccountConfiguration]
     private let httpClient: any ConnectorHTTPClient
@@ -558,7 +560,7 @@ public struct ClaudeOAuthUsageConnector: ProviderConnector {
         }
 
         guard let refreshToken = credentials.refreshToken, !refreshToken.isEmpty else {
-            throw ConnectorError.invalidAuth("Claude OAuth credentials do not contain a refresh token. Sign in again from Settings.")
+            throw ConnectorError.invalidAuth(Self.needsNewSignInMessage)
         }
 
         let response = try await httpClient.data(for: ConnectorHTTPRequest(
@@ -574,7 +576,7 @@ public struct ClaudeOAuthUsageConnector: ProviderConnector {
         ))
         guard (200..<300).contains(response.statusCode) else {
             if refreshResponseRequiresReauthorization(response) {
-                throw ConnectorError.invalidAuth("Claude OAuth session has expired. Sign in again from Settings.")
+                throw ConnectorError.invalidAuth(Self.signedOutMessage)
             }
             throw ConnectorError.redactedHTTPFailure(
                 operation: "Claude OAuth refresh",

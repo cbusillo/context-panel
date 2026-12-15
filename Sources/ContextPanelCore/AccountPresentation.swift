@@ -86,7 +86,10 @@ public enum AccountTerms {
     public static let updated = "Updated"
     public static let nextSevenDays = "Next 7 days"
     public static let noCurrentReading = "No current reading"
-    public static let codexSignInExpired = "Codex sign-in expired"
+    public static let codexSignInExpired = "Signed out of Codex"
+    public static func codexSignInInstructions(account: String) -> String {
+        "Open Codex with \(account) and sign in. Context Panel updates within a few minutes."
+    }
     public static let noEligibleAccount = "No eligible account for Use next"
     public static let addFirstAccount = "Add your first account"
     public static let unknown = "—"
