@@ -55,7 +55,7 @@ public struct WatchSyncPresentation: Equatable, Sendable {
         case .stale:
             title = "Showing saved usage"
             detail = syncErrorMessage == nil
-                ? "These readings are out of date."
+                ? "Open Context Panel on your Mac to update your usage."
                 : "Couldn't get the latest usage from your Mac."
             symbol = "clock.badge.exclamationmark"
             tone = .warning

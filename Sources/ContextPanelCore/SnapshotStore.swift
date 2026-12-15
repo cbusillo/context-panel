@@ -507,19 +507,38 @@ public extension StoredProviderReport {
 
     var userFacingErrorMessage: String? {
         guard let errorMessage else { return nil }
-        return errorMessage
+        // Keep the original diagnosis for logs, CLI output, and already-saved reports.
+        return switch (provider, errorMessage) {
+        case (.openAI, CodexSessionQuotaConnector.noReadingMessage):
+            "No usage yet for this account."
+        case (.openAI, CodexSessionQuotaConnector.oldReadingMessage):
+            "Showing the last reading. Use Codex on this account to get a new one."
+        case (.openAI, CodexSessionQuotaConnector.sharedFolderMessage):
+            "More than one account uses this folder. Choose the sessions folder for just this account."
+        case (.openAI, CodexSessionQuotaConnector.unreadableFolderMessage):
+            "Couldn't open this sessions folder. Choose it again in Settings."
+        case (.google, GoogleAntigravityQuotaConnector.unreadableMessage):
+            "Couldn't read the latest usage from Antigravity."
+        case (.google, GoogleAntigravityQuotaConnector.setupMessage):
+            "To see Antigravity usage, click Copy Setup in Settings and paste the command into Terminal."
+        case (.google, GoogleAntigravityQuotaConnector.futureReadingMessage):
+            "Antigravity sent a reading dated in the future. Check your Mac's clock."
+        case (.google, GoogleAntigravityQuotaConnector.missingLimitsMessage):
+            "Antigravity didn't send any limits."
+        default:
+            errorMessage
+        }
     }
 
     var updateDetail: String? {
         let providerName = provider.displayName
         let target = accountName == providerName ? providerName : "\(accountName) (\(providerName))"
         switch status {
-        case .stale:
-            return "\(target) is still showing an older reading."
-        case .unknown, .failure:
+        case .stale, .unknown, .failure:
             if let message = userFacingErrorMessage, !message.isEmpty {
                 return "\(target): \(message)"
             }
+            if status == .stale { return "\(target) is still showing an older reading." }
             return status == .failure
                 ? "Couldn't update \(target). Check this account in Settings."
                 : "\(target) didn't send a complete update."

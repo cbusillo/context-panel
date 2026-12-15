@@ -148,7 +148,7 @@ import Testing
     #expect(failedPresentation.detail == "Couldn't get the latest usage from your Mac.")
     #expect(failedPresentation.diagnosticDetail == nil)
     #expect(failedPresentation.tone == .warning)
-    #expect(ageOnlyPresentation.detail == "These readings are out of date.")
+    #expect(ageOnlyPresentation.detail == "Open Context Panel on your Mac to update your usage.")
     #expect(ageOnlyPresentation.diagnosticDetail == nil)
 }
 

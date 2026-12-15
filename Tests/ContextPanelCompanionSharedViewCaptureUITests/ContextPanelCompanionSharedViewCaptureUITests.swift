@@ -347,7 +347,9 @@ final class SpatialAccountOverviewCaptureTests: XCTestCase {
                 // A synthetic sync shell; production reuses CompanionSyncStatusView from #807.
                 VStack(alignment: .leading, spacing: 6) {
                     Label(presentation.title, systemImage: presentation.symbol).font(.headline)
-                    Text(presentation.detail).font(.subheadline).foregroundStyle(.secondary)
+                    if !presentation.detail.isEmpty {
+                        Text(presentation.detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
                     if let updatedAt = presentation.usageUpdatedAt {
                         Text("Usage updated " + SnapshotFreshness.compactAgeText(since: updatedAt, now: now))
                             .font(.footnote).foregroundStyle(.secondary)

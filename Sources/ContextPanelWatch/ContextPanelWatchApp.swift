@@ -475,7 +475,7 @@ private struct WatchEmptySection: View {
         case .stale:
             "No limits are available in the saved usage."
         case .unknown:
-            "Open Context Panel on your Mac to share usage with this watch."
+            "Open Context Panel on your Mac to share usage here."
         case .healthy, .close, .limited:
             "No usage limits were reported."
         }

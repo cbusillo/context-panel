@@ -2721,7 +2721,7 @@ import Testing
 
     #expect(summary.refreshNeededTitle == "Waiting for Google")
     #expect(summary.refreshNeededDetail.contains("Antigravity (Google):"))
-    #expect(summary.refreshNeededDetail.contains(message))
+    #expect(summary.refreshNeededDetail.contains("Couldn't read the latest usage from Antigravity."))
     #expect(summary.refreshNeededDetail.contains("Reconnect") == false)
 }
 
@@ -2745,7 +2745,7 @@ import Testing
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: savedAt.addingTimeInterval(10)))
 
     #expect(summary.refreshNeededTitle == "Waiting for Google")
-    #expect(summary.refreshNeededDetail.contains(message))
+    #expect(summary.refreshNeededDetail.contains("Copy Setup in Settings"))
     #expect(summary.refreshNeededDetail.contains("Reconnect") == false)
 }
 

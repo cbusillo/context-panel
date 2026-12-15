@@ -151,15 +151,15 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
         if isStale(at: now) {
             return cards.first?.accountTitle != nil
                 ? AccountCapacityState.stale.displayText + " " + AccountTerms.accounts.lowercased()
-                : "Saved provider runway"
+                : "Showing saved usage"
         }
         if cards.contains(where: { $0.status == .failure || $0.status == .limited }) {
-            return "Provider attention"
+            return "Accounts to check"
         }
         if cards.contains(where: { $0.status == .close }) {
-            return "Runway is getting tight"
+            return "Getting close to a limit"
         }
-        return cards.first?.accountTitle != nil ? AccountTerms.accounts : "Provider runway"
+        return cards.first?.accountTitle != nil ? AccountTerms.accounts : "Usage by provider"
     }
 
     public func freshnessText(at now: Date) -> String {

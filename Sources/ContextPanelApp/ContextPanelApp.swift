@@ -607,18 +607,17 @@ struct SettingsPane: View {
                                 .accessibilityLabel("Move account down")
                                 .help("Move account down")
                                 .disabled(model.settingsAccounts.last?.id == account.id)
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    Button(AccountTerms.removeAccount, role: .destructive) {
-                                        pendingRemovalID = account.id
-                                    }
-                                    Text("Removes it from all your devices.")
-                                        .font(.caption)
-                                        .foregroundStyle(CPTheme.secondaryText)
+                                Button(AccountTerms.removeAccount, role: .destructive) {
+                                    pendingRemovalID = account.id
                                 }
                             }
                             .buttonStyle(.bordered)
                             .fixedSize()
                         }
+                        Text("Removes it from all your devices.")
+                            .font(.caption)
+                            .foregroundStyle(CPTheme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                         HStack(alignment: .top, spacing: 20) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Toggle(AccountTerms.showInWidgets, isOn: Binding(
@@ -757,7 +756,7 @@ struct SettingsPane: View {
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
                                 Text("Choose a sessions folder that only this account uses.")
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
-                                Text("If accounts share a sessions folder, connect the account directly. Connecting directly also shows banked resets.")
+                                Text("Choose “Use auth file” for shared sessions or to see banked resets.")
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
                             } else {
                             HStack {
@@ -773,7 +772,7 @@ struct SettingsPane: View {
                                 }
                                 .disabled((authPathDrafts[account.id] ?? account.authPath ?? "") == (account.authPath ?? ""))
                             }
-                            Text("Applying a different path disconnects the imported login. Select File to authorize the new source.")
+                            Text("Changing the path disconnects this sign-in. Use Select auth file to give Context Panel access to the new file.")
                                 .font(.caption).foregroundStyle(CPTheme.secondaryText)
                             }
                             ForEach(Array(Set((appModel.storedSnapshot?.reports ?? [])
@@ -1695,7 +1694,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
 
     var promptCacheSetupText: String {
         guard let account = promptCacheSetupAccount else {
-            return "Add an OpenAI account to see cache stats."
+            return "Cache stats need an active OpenAI account with a usage folder."
         }
         if hasSavedPromptCacheUsageAuthorization(account) {
             return "Cache stats are on for \(account.displayName)."
@@ -3067,9 +3066,17 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         let sourceState = CodexHomeBinding.sourceState(
             account: account, authFileAvailable: available, hasSavedLogin: hasImportedCredential(for: account)
         )
-        guard sourceState == .unavailable || sourceState == .unavailableUsingSavedLogin else { return nil }
+        if sourceState == .unavailableUsingSavedLogin {
+            return "Can't reach this account's folder. Using its saved sign-in."
+        }
+        guard sourceState == .unavailable else { return nil }
+        let accountIDs = Set(snapshot?.reports.filter { account.matchesProviderReport($0) }.map(\.accountID) ?? [])
         let hasReading = snapshot?.snapshot.limits.contains { limit in
-            limit.provider == account.provider && limit.configuredAccountID == account.id
+            limit.provider == account.provider && (
+                limit.configuredAccountID == account.id || (
+                    limit.configuredAccountID == nil && accountIDs.contains(limit.accountID)
+                )
+            )
         } ?? false
         return hasReading
             ? "Can't reach this account's folder. Showing the last reading."
@@ -3088,7 +3095,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard let path = account.promptCacheDirectory?.path else { return nil }
         let detail: String
         switch account.effectiveCodexClient {
-        case .codex: detail = "Recent Codex sessions, across accounts"
+        case .codex: detail = "Recent Codex sessions in this folder"
         default: detail = "Usage folder"
         }
         return "\(detail) · \(ConnectorRedactor.redactedPath(path))"
@@ -7457,7 +7464,7 @@ struct AccountCapacityCard: View {
         case .notConnected: return "Not connected · check Settings"
         case .unavailable: return "Unavailable · check Settings"
         case .unknown: return "Unknown · check Settings"
-        case .stale: return "Stale · refresh needed"
+        case .stale: return "Waiting for a new reading"
         case .refreshing: return "Refreshing"
         case .limited: return "Limited"
         case .closeToLimit: return "Close to limit"

@@ -527,8 +527,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.state == .ready)
     #expect(widget.status == .healthy)
     #expect(widget.message.contains("Antigravity (Google):"))
-    #expect(widget.message.contains("bridge data could not be read"))
-    #expect(widget.message.contains("setup is checked"))
+    #expect(widget.message.contains("Couldn't read the latest usage from Antigravity."))
     #expect(widget.message.contains("Reconnect") == false)
 }
 

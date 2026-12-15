@@ -677,6 +677,11 @@ public protocol GoogleAntigravityQuotaSnapshotLoading: Sendable {
 extension GoogleAntigravityUsageSnapshotStore: GoogleAntigravityQuotaSnapshotLoading {}
 
 public struct GoogleAntigravityQuotaConnector: ProviderConnector {
+    static let unreadableMessage = "Antigravity bridge data could not be read. The last good quota remains available while setup is checked."
+    static let setupMessage = "Antigravity bridge setup is required. Copy the setup command from Context Panel and paste it into Terminal once. Later AGY runs publish quota automatically."
+    static let futureReadingMessage = "Antigravity bridge data had an invalid observation time."
+    static let missingLimitsMessage = "The Antigravity bridge is active, but AGY did not report active quota buckets."
+
     public let provider: Provider = .google
 
     private let accounts: [GoogleAntigravityAccountConfiguration]
@@ -699,7 +704,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 failureReport(
                     account: account,
                     now: now,
-                    message: "Couldn't read the latest usage from Antigravity."
+                    message: Self.unreadableMessage
                 )
             })
         }
@@ -724,7 +729,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: now,
                 limits: [],
                 status: .unknown,
-                errorMessage: "To see Antigravity usage, click Copy Setup in Settings and paste the command into Terminal.",
+                errorMessage: Self.setupMessage,
                 accountIdentityStatus: .notExposedByConnector
             )
         }
@@ -733,7 +738,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
             return failureReport(
                 account: account,
                 now: now,
-                message: "Antigravity sent a reading dated in the future. Check your Mac's clock."
+                message: Self.futureReadingMessage
             )
         }
 
@@ -755,7 +760,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: snapshot.observedAt,
                 limits: [],
                 status: .unknown,
-                errorMessage: "Antigravity didn't send any limits.",
+                errorMessage: Self.missingLimitsMessage,
                 accountIdentityStatus: .notExposedByConnector
             )
         }

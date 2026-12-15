@@ -617,7 +617,7 @@ private final class TVSyncModel {
             guard case let .resolved(userScope) = initialScopeResolution else {
                 if initialScopeResolution == .unavailable {
                     await self.invalidateIdentity(
-                        message: "CloudKit account identity is unavailable."
+                        message: "Couldn't check your iCloud account."
                     )
                 } else {
                     syncNoticeMessage = Self.cloudUnavailableMessage
@@ -631,7 +631,7 @@ private final class TVSyncModel {
             }
             guard await self.activateScope(userScope, now: startedAt) else {
                 await self.invalidateIdentity(
-                    message: "Context Panel could not update its CloudKit account scope."
+                    message: "Couldn't switch to this iCloud account."
                 )
                 return
             }
@@ -664,7 +664,7 @@ private final class TVSyncModel {
                     || (finalScopeResolution.userScope != nil && finalScopeResolution.userScope != userScope)
                 {
                     await self.invalidateIdentity(
-                        message: "CloudKit account changed while refreshing Apple TV usage."
+                        message: "Your iCloud account changed. Waiting for usage from your Mac."
                     )
                 } else {
                     syncNoticeMessage = Self.cloudUnavailableMessage
@@ -813,14 +813,14 @@ private final class TVSyncModel {
             guard case let .resolved(userScope) = scopeResolution else {
                 if scopeResolution == .unavailable {
                     await self.invalidateIdentity(
-                        message: "CloudKit account identity is unavailable."
+                        message: "Couldn't check your iCloud account."
                     )
                 }
                 return
             }
             guard await activateScope(userScope, now: now) else {
                 await self.invalidateIdentity(
-                    message: "Context Panel could not update its CloudKit account scope."
+                    message: "Couldn't switch to this iCloud account."
                 )
                 return
             }
@@ -847,7 +847,7 @@ private final class TVSyncModel {
         guard !usesPreviewFixture else { return }
         Task { [weak self] in
             guard let self else { return }
-            await invalidateIdentity(message: "CloudKit account changed.")
+            await invalidateIdentity(message: "Your iCloud account changed. Waiting for usage from your Mac.")
             reload()
         }
     }
@@ -882,7 +882,7 @@ private final class TVSyncModel {
     private static let cloudUnavailableMessage =
         "Couldn't get the latest usage from your Mac. Showing saved usage."
     private static let offlineCacheUnavailableMessage =
-        "Usage is up to date. Couldn't save it for offline use."
+        "Couldn't save these readings for offline use."
     private static let syncReceiptUnavailableMessage =
         "Usage is saved. The last update time may be wrong."
 
@@ -1348,7 +1348,7 @@ struct TVProviderDetailView: View {
 
                 if let primaryLane = section.detailPrimaryLane {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Primary runway")
+                        Text("Main limit")
                             .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
 
@@ -1377,7 +1377,7 @@ struct TVProviderDetailView: View {
 
                 if !primaryMetrics.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Account runway")
+                        Text("Usage by account")
                             .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
 
