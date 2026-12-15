@@ -632,7 +632,7 @@ private func watchProviderAccessSymbol(_ alert: ProviderAccessAlert) -> String {
         alert.usesUsageCredits ? "ticket" : "dollarsign"
     case .degraded:
         "questionmark"
-    case .available, .pressure, .unknown, .signInExpired:
+    case .available, .pressure, .unknown, .signInExpired, .signInRejected:
         "circle"
     }
 }
@@ -659,7 +659,7 @@ private func watchProviderAccessCornerText(_ alert: ProviderAccessAlert) -> Stri
         alert.usesUsageCredits ? "Credits" : "Paid"
     case .degraded:
         "Unknown"
-    case .available, .pressure, .unknown, .signInExpired:
+    case .available, .pressure, .unknown, .signInExpired, .signInRejected:
         "—"
     }
 }

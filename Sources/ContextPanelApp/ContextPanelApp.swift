@@ -2881,8 +2881,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
 
     func authorizeCodexHome(for account: LocalProviderAccountConfiguration, onVerified: @escaping () -> Void = {}) {
         let panel = NSOpenPanel()
-        panel.message = "Select this account's Codex home (.codex or a home inside .codex-accounts). Context Panel uses its existing quota API connector, including banked resets. Login files are never displayed or logged."
-        panel.prompt = "Connect Home"
+        panel.message = "Choose the folder Codex uses for this account so Context Panel can read its usage."
+        panel.prompt = "Choose Folder"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -4898,7 +4898,7 @@ private struct ProviderAccessAlertCard: View {
             alert.usesUsageCredits ? "ticket.fill" : "dollarsign.circle.fill"
         case .degraded:
             "questionmark.circle.fill"
-        case .available, .pressure, .unknown, .signInExpired:
+        case .available, .pressure, .unknown, .signInExpired, .signInRejected:
             "circle.fill"
         }
     }

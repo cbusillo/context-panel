@@ -108,7 +108,7 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
                 case .closeToLimit: .close
                 case .limited: .limited
                 case .stale: .stale
-                case .unavailable: account.isCodexSignInExpired ? .stale : .failure
+                case .unavailable: account.hasCodexSignInFailure ? .stale : .failure
                 case .refreshing: .loading
                 default: .unknown
                 }

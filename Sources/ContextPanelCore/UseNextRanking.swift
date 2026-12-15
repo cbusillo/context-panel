@@ -317,7 +317,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
         evidence.receipts = evidence.receipts.filter { LaunchReceiptStore.isUsable($0, now: now) }
         let multipleUseLast = rows.filter(\.metadata.useLast).count > 1
         let current = rows.filter { [.available, .closeToLimit, .limited].contains($0.state) }
-        let savedCodex = rows.filter { $0.isCodexSignInExpired && $0.state == .unavailable && $0.hasKnownCapacity }
+        let savedCodex = rows.filter { $0.hasCodexSignInFailure && $0.state == .unavailable && $0.hasKnownCapacity }
         let recentStale = current.isEmpty && !savedCodex.isEmpty ? rows.filter { row in
             row.state == .stale && row.observedAt.map {
                 (0..<staleListMaximumAge).contains(now.timeIntervalSince($0))
@@ -349,7 +349,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             if current.contains(where: { $0.id == row.id }) && !main.isCurrent && main.assumption == nil {
                 exclude("Quota reading is not current", nil); continue
             }
-            let assumesCodexReset = row.isCodexSignInExpired && main.naturalResetAt.map { reset in
+            let assumesCodexReset = row.hasCodexSignInFailure && main.naturalResetAt.map { reset in
                 main.observedAt.map { $0 < reset && reset <= now } == true
             } == true
             let assumedFull = main.assumption != nil || assumesCodexReset

@@ -210,10 +210,12 @@ private struct CodexAuthRecord: Equatable, Sendable {
 }
 
 public enum CodexAuthFileParser {
+    static let needsChatGPTSignIn = "Open Codex and sign in with your ChatGPT account."
+
     public static func tokens(from data: Data) throws -> CodexAuthTokens {
         let payload = try JSONDecoder().decode(CodexAuthFilePayload.self, from: data)
         guard let tokens = payload.tokens, !tokens.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ConnectorError.invalidAuth("auth file does not contain ChatGPT token auth")
+            throw ConnectorError.invalidAuth(needsChatGPTSignIn)
         }
         return CodexAuthTokens(
             accessToken: tokens.accessToken,
@@ -229,7 +231,7 @@ public enum CodexAuthFileParser {
             // A catalog is authoritative, even when malformed. Never fall back
             // to an unrelated top-level token after an invalid catalog.
             guard let accountList = try? JSONDecoder().decode(CodexAuthAccountsFilePayload.self, from: data) else {
-                throw ConnectorError.invalidAuth("The configured Codex client's account catalog cannot be read. Sign in from that client, then refresh Context Panel.")
+                throw ConnectorError.invalidAuth("Context Panel couldn't read your Codex sign-ins. Open Codex and sign in again.")
             }
             // CLI selection is not dashboard membership. Monitor every readable
             // ChatGPT account, even when active_account_id is absent or invalid.
@@ -384,6 +386,39 @@ public struct CodexAccountConfiguration: Equatable, Sendable {
     }
 }
 
+/// Shares an app import across concurrent failures and remembers attempts between agent refreshes.
+public actor CodexSignInRecovery {
+    private let requestImport: @Sendable () async -> Void
+    private var attemptedAccounts: Set<String> = []
+    private var pendingImport: Task<Void, Never>?
+
+    public init(requestImport: @escaping @Sendable () async -> Void) {
+        self.requestImport = requestImport
+    }
+
+    func requestRetry(for accountID: String) async -> Bool {
+        guard !Task.isCancelled, attemptedAccounts.insert(accountID).inserted else { return false }
+        if let pendingImport {
+            await pendingImport.value
+        } else {
+            let task = Task { [requestImport] in await requestImport() }
+            pendingImport = task
+            await task.value
+            pendingImport = nil
+        }
+        return !Task.isCancelled
+    }
+
+    func didReadUsage(for accountID: String) {
+        attemptedAccounts.remove(accountID)
+    }
+}
+
+private struct CodexUsageSignInError: LocalizedError {
+    let expired: Bool
+    let errorDescription: String?
+}
+
 public struct CodexRateLimitConnector: ProviderConnector {
     public let provider: Provider = .openAI
 
@@ -391,11 +426,13 @@ public struct CodexRateLimitConnector: ProviderConnector {
     private let httpClient: any ConnectorHTTPClient
     private let fileLoader: @Sendable (String) throws -> Data
     private let identityResolver: ProviderAccountIdentityResolver?
+    private let signInRecovery: CodexSignInRecovery?
 
     public init(
         accounts: [CodexAccountConfiguration],
         httpClient: any ConnectorHTTPClient = URLSessionConnectorHTTPClient(),
         identityResolver: ProviderAccountIdentityResolver? = nil,
+        signInRecovery: CodexSignInRecovery? = nil,
         fileLoader: @escaping @Sendable (String) throws -> Data = { path in
             try Data(contentsOf: URL(fileURLWithPath: NSString(string: path).expandingTildeInPath))
         }
@@ -404,6 +441,7 @@ public struct CodexRateLimitConnector: ProviderConnector {
         self.httpClient = httpClient
         self.fileLoader = fileLoader
         self.identityResolver = identityResolver
+        self.signInRecovery = signInRecovery
     }
 
     public func refresh(now: Date) async -> ConnectorRefreshResult {
@@ -461,7 +499,9 @@ public struct CodexRateLimitConnector: ProviderConnector {
         var observedResetCredits: ProviderResetCreditSummary?
         let identity = if let material, let identityResolver { await identityResolver.resolve(material)?.bound(toLocalAccountID: localAccountID) } else { nil as SharedProviderAccountIdentity? }
         do {
-            let data = try await fetchUsage(endpoint: account.endpoint, auth: auth, homeName: localName, now: now)
+            let (data, auth) = try await fetchUsage(
+                account: account, record: authRecord, localAccountID: localAccountID, homeName: localName, now: now
+            )
             observedResetCredits = await resetCredits(
                 for: account,
                 auth: auth,
@@ -501,10 +541,9 @@ public struct CodexRateLimitConnector: ProviderConnector {
             )
         } catch {
             let accessState: ProviderAccessState
-            switch error as? ConnectorError {
-            case .foregroundRefreshRequired, .invalidAuth:
-                accessState = ProviderAccessState(kind: .signInExpired)
-            default:
+            if let signInError = error as? CodexUsageSignInError {
+                accessState = ProviderAccessState(kind: signInError.expired ? .signInExpired : .signInRejected)
+            } else {
                 accessState = .unknown
             }
             return ProviderConnectorReport(
@@ -591,35 +630,59 @@ public struct CodexRateLimitConnector: ProviderConnector {
         }
     }
 
-    private func fetchUsage(endpoint: URL, auth: CodexAuthTokens, homeName: String, now: Date) async throws -> Data {
-        let response = try await httpClient.data(for: ConnectorHTTPRequest(url: endpoint, method: "GET", headers: authorizedHeaders(auth: auth)))
+    private func fetchUsage(
+        account: CodexAccountConfiguration, record: CodexAuthRecord,
+        localAccountID: String, homeName: String, now: Date
+    ) async throws -> (Data, CodexAuthTokens) {
+        var auth = record.tokens
+        let sourceID = account.configuredAccountID ?? account.authPath
+        let recoveryID = "\(sourceID):\(localAccountID)"
+        var response = try await usageResponse(endpoint: account.endpoint, auth: auth)
+        if isRejectedSignIn(response), isExpired(auth, now: now),
+           await signInRecovery?.requestRetry(for: recoveryID) == true {
+            // The app has had time to import. Read only the same login, even if the
+            // user's selected Codex login or the order of the catalog has changed.
+            let records = try? CodexAuthFileParser.authRecords(
+                from: fileLoader(account.authPath), accountName: account.accountName
+            )
+            let seat = identityMaterial(auth: record.tokens)?.localHistoryID(configurationID: sourceID)
+            auth = records?.first(where: {
+                $0.stableID == record.stableID
+                    && canonicalProviderAccountID(from: $0.tokens) == canonicalProviderAccountID(from: record.tokens)
+                    && identityMaterial(auth: $0.tokens)?.localHistoryID(configurationID: sourceID) == seat
+            })?.tokens ?? auth
+            response = try await usageResponse(endpoint: account.endpoint, auth: auth)
+        }
         guard (200..<300).contains(response.statusCode) else {
-            if response.statusCode == 401 || response.statusCode == 403 {
+            if isRejectedSignIn(response) {
                 throw codexUsageAuthorizationError(auth: auth, homeName: homeName, now: now)
             }
             throw ConnectorError.httpFailure(operation: "Codex usage endpoint", statusCode: response.statusCode)
         }
-        return response.data
+        await signInRecovery?.didReadUsage(for: recoveryID)
+        return (response.data, auth)
     }
 
-    // Codex stays the only writer of its credentials (docs/codex-credential-recovery.md): the user
-    // renews in Codex, and the next refresh re-imports the rewritten auth file.
-    private func codexUsageAuthorizationError(auth: CodexAuthTokens, homeName: String, now: Date) -> ConnectorError {
-        let home = ConnectorRedactor.safeErrorDescription(homeName) == homeName && !homeName.isEmpty
-            ? "the Codex home \u{201C}\(homeName)\u{201D}"
-            : "this Codex home"
-        guard auth.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            return ConnectorError.invalidAuth("The sign-in for \(home) cannot be renewed. Sign in again in Codex with that home, then refresh Context Panel.")
+    private func usageResponse(endpoint: URL, auth: CodexAuthTokens) async throws -> ConnectorHTTPResponse {
+        try await httpClient.data(for: ConnectorHTTPRequest(url: endpoint, method: "GET", headers: authorizedHeaders(auth: auth)))
+    }
+
+    private func isRejectedSignIn(_ response: ConnectorHTTPResponse) -> Bool {
+        response.statusCode == 401 || response.statusCode == 403
+    }
+
+    private func isExpired(_ auth: CodexAuthTokens, now: Date) -> Bool {
+        CodexTokenIdentity.expiry(ofToken: auth.accessToken).map { $0 <= now } ?? false
+    }
+
+    private func codexUsageAuthorizationError(auth: CodexAuthTokens, homeName: String, now: Date) -> CodexUsageSignInError {
+        let name = ConnectorRedactor.safeErrorDescription(homeName)
+        let account = !name.isEmpty && name == homeName ? "“\(name)”" : "this account"
+        if isExpired(auth, now: now) {
+            return CodexUsageSignInError(expired: true, errorDescription: AccountTerms.codexSignInInstructions(account: account))
         }
-        let renewal = "Use Codex once with that home so it renews the sign-in, or sign in again there if Codex asks. Context Panel picks up the renewed sign-in on its next refresh."
-        switch CodexTokenIdentity.expiry(ofToken: auth.accessToken) {
-        case let expiry? where expiry <= now:
-            return ConnectorError.foregroundRefreshRequired("The usage service rejected the expired sign-in for \(home). \(renewal)")
-        case .some:
-            return ConnectorError.foregroundRefreshRequired("The usage service rejected the sign-in for \(home) before it expired. \(renewal)")
-        case nil:
-            return ConnectorError.foregroundRefreshRequired("The usage service rejected the sign-in for \(home). It may have expired. \(renewal)")
-        }
+        let message = "Codex rejected the sign-in for \(account). Open Codex with that account and check that you're signed in."
+        return CodexUsageSignInError(expired: false, errorDescription: message)
     }
 
     private func fetchModelAvailability(endpoint: URL, auth: CodexAuthTokens) async throws -> CodexModelAvailability {

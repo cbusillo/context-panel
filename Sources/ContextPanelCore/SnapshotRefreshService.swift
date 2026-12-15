@@ -460,6 +460,7 @@ public struct SnapshotRefreshService: Sendable {
     private let promptCacheTelemetryReader: @Sendable (Date) -> [PromptCacheObservation]
     private let connectorFactory: (@Sendable (AccountConfigurationDocument) -> [any ProviderConnector])?
     private let snapshotDidChange: @Sendable () -> Void
+    private let codexSignInRecovery: CodexSignInRecovery?
 
     public init(
         accountStore: AccountConfigurationStore,
@@ -470,6 +471,7 @@ public struct SnapshotRefreshService: Sendable {
         companionSyncPublisher: CompanionSyncPublisher? = nil,
         connectorFactory: (@Sendable (AccountConfigurationDocument) -> [any ProviderConnector])? = nil,
         refreshDiagnosticsStore: RefreshDiagnosticsStateStore? = nil,
+        codexSignInRecovery: CodexSignInRecovery? = nil,
         promptCacheTelemetryMirror: (@Sendable (SecureFileBookmarkStore?, [URL]) -> Void)? = nil,
         snapshotDidChange: @escaping @Sendable () -> Void = {},
         promptCacheTelemetryReader: @escaping @Sendable (Date) -> [PromptCacheObservation] = { now in
@@ -487,11 +489,13 @@ public struct SnapshotRefreshService: Sendable {
         self.promptCacheTelemetryMirror = promptCacheTelemetryMirror
         self.promptCacheTelemetryReader = promptCacheTelemetryReader
         self.snapshotDidChange = snapshotDidChange
+        self.codexSignInRecovery = codexSignInRecovery
     }
 
     public static func appDefault(
         companionRemoteStore: CompanionRemoteSyncStore? = nil,
         renewsStaleBookmarks: Bool = true,
+        codexSignInRecovery: CodexSignInRecovery? = nil,
         snapshotDidChange: @escaping @Sendable () -> Void = {}
     ) -> SnapshotRefreshService {
         SnapshotRefreshService(
@@ -509,6 +513,7 @@ public struct SnapshotRefreshService: Sendable {
             refreshDiagnosticsStore: RefreshDiagnosticsStateStore(
                 stateURL: ContextPanelLocations.refreshDiagnosticsStateURL(appGroupID: ContextPanelLocations.appGroupID)
             ),
+            codexSignInRecovery: codexSignInRecovery,
             snapshotDidChange: snapshotDidChange
         )
     }
@@ -671,7 +676,8 @@ public struct SnapshotRefreshService: Sendable {
             },
             googleAntigravitySnapshotLoader: googleAntigravitySnapshotLoader,
             requiresBookmarkedAuthFiles: ContextPanelLocations.isRunningInAppSandbox,
-            identityResolver: companionSyncPublisher?.remoteStore?.accountIdentityResolver
+            identityResolver: companionSyncPublisher?.remoteStore?.accountIdentityResolver,
+            codexSignInRecovery: codexSignInRecovery
         )
         RefreshDiagnostics.logRefreshStarted(
             enabledAccountCount: enabledAccountCount,
@@ -1011,11 +1017,13 @@ enum RefreshFailureCategory: String {
             self = .providerAuthorization
         } else if message.contains("invalid_client") || message.contains("oauth client was not found") {
             self = .oauthInvalidClient
-        } else if message.contains("session has expired") || message.contains("invalid_grant") {
+        } else if message == ClaudeOAuthUsageConnector.signedOutMessage.lowercased()
+                    || message.contains("session has expired") || message.contains("invalid_grant") {
             self = .oauthExpired
-        } else if message.contains("refresh token") {
+        } else if message == ClaudeOAuthUsageConnector.needsNewSignInMessage.lowercased() || message.contains("refresh token") {
             self = .oauthMissingRefreshToken
-        } else if message.contains("unexpected format") || message.contains("does not contain") {
+        } else if message == CodexAuthFileParser.needsChatGPTSignIn.lowercased()
+                    || message.contains("unexpected format") || message.contains("does not contain") {
             self = .credentialFormat
         } else if message.contains("not connected")
             || message.contains("local login is missing an access token")

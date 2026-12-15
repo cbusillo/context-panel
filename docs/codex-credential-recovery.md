@@ -2,9 +2,8 @@
 
 The [October 26 Q930 decision](https://github.com/cbusillo/context-panel/issues/1028#issuecomment-6428257456)
 supersedes the proposed Context Panel app-server integration below. Context
-Panel stays read-only: a sign-in-rejected usage read displays **Codex sign-in
-expired** and keeps the last good reading launchable. It adds no renewal-status
-feed or needs-sign-in exclusion. The Codex-owned daemon and launcher handle
+Panel stays read-only, and a rejected sign-in keeps the last good reading
+launchable. The Codex-owned daemon and launcher handle
 renewal and terminal failures separately. The current app behavior is described
 in [provider access](provider-usage-access.md#codex-setup); the
 candidate comparison below is historical context.
@@ -60,18 +59,19 @@ The source shows how a renewed credential reaches the connector:
   cannot re-save a bookmark, and inside the sandbox it cannot read through a
   stale one, so the app reads every configured home at launch and after each
   background refresh: its read re-saves the bookmark and imports the renewed
-  sign-in, and the agent's next refresh uses it (#1214). When the Keychain save fails, that
+  sign-in (#1214). When the Keychain save fails, that
   refresh reads the file it just imported, and the import retries the save on
   the next refresh. A stale copy remains in use only when the bookmarked file
   cannot be read (the user rebinds the home).
-- A usage-service 401/403 with a refresh token present is reported as
-  `foregroundRefreshRequired`. Without one, it is `invalidAuth`
-  ([`CodexRateLimits.swift`](../Sources/ContextPanelCore/CodexRateLimits.swift)).
-  Since [#864](https://github.com/cbusillo/context-panel/issues/864) both
-  messages name the entry's local nickname. With a refresh token, the message
-  says whether the access token's own expiry had passed, had not passed, or
-  could not be read; the connector still cannot tell a revoked refresh token
-  from an unrelated 403.
+- When a usage request returns 401 or 403 and the access token's expiry has
+  passed, the refresh agent posts the existing snapshot notification to the
+  app or starts it in the background. It waits four seconds, reloads the
+  imported sign-in, and retries only the rejected account before publishing.
+  A failed retry won't wake the app for that account again in the same agent
+  process until a usage request for it succeeds.
+- If the sign-in still comes back expired, the row says **Signed out of Codex**.
+  A rejected sign-in with a future or unknown expiry asks the user to check
+  that account in Codex.
 - Context Panel never sends a refresh-token grant and never writes a
   client's files.
 

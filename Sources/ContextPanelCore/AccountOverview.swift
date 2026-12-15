@@ -128,6 +128,8 @@ public struct AccountOverview: Equatable, Sendable {
         public var resetAssessment: ResetAssessment? = nil
         public var bankedAdvice: BankedAdvice? { resetAssessment.map { BankedAdvice(title: $0.title, detail: $0.detail) } }
         public var isCodexSignInExpired: Bool = false
+        var hasRejectedCodexSignIn: Bool = false
+        public var hasCodexSignInFailure: Bool { isCodexSignInExpired || hasRejectedCodexSignIn }
         /// OpenAI says the plan quota is used up but usage credits keep the account working.
         public var spendsUsageCredits: Bool = false
         /// The provider lists a cyber access program for this login; nil when unknown.
@@ -383,6 +385,7 @@ public struct AccountOverview: Equatable, Sendable {
             var account = Account(metadata: entry, state: state, windows: windows, bankedResets: banked,
                                   bankedState: bankedState, observedAt: observed, providerPlan: plan)
             account.isCodexSignInExpired = entry.provider == .openAI && report?.accessState.kind == .signInExpired
+            account.hasRejectedCodexSignIn = entry.provider == .openAI && report?.accessState.kind == .signInRejected
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
             account.cyberAccess = report?.cyberAccess
             if entry.provider == .openAI, entry.isEnabled, !isSavedSnapshot, let report,
