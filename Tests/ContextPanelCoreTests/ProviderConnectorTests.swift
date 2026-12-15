@@ -2023,7 +2023,7 @@ func codexNetworkFailureDoesNotMakeSavedCapacityLaunchable(networkFailure: Bool)
 
     #expect(report.status == .unknown)
     #expect(report.limits.isEmpty)
-    #expect(report.errorMessage?.contains("active quota buckets") == true)
+    #expect(report.errorMessage?.contains("didn't send any limits") == true)
 }
 
 @Test func googleAntigravityConnectorReportsSetupReadAndObservationFailuresSeparately() async throws {
@@ -2050,12 +2050,12 @@ func codexNetworkFailureDoesNotMakeSavedCapacityLaunchable(networkFailure: Bool)
     let futureReport = try #require(await future.refresh(now: now).reports.first)
 
     #expect(missingReport.status == .unknown)
-    #expect(missingReport.errorMessage?.contains("setup is required") == true)
-    #expect(missingReport.errorMessage?.contains("Later AGY runs") == true)
+    #expect(missingReport.errorMessage?.contains("Copy Setup") == true)
+    #expect(missingReport.errorMessage?.contains("Terminal") == true)
     #expect(unreadableReport.status == .failure)
-    #expect(unreadableReport.errorMessage?.contains("could not be read") == true)
+    #expect(unreadableReport.errorMessage?.contains("Couldn't read") == true)
     #expect(futureReport.status == .failure)
-    #expect(futureReport.errorMessage?.contains("invalid observation time") == true)
+    #expect(futureReport.errorMessage?.contains("dated in the future") == true)
 }
 
 @Test func googleAntigravityHookPassesUsageToQuotedHelper() throws {

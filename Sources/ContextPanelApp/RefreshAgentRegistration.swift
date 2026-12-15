@@ -47,11 +47,11 @@ struct RefreshAgentRegistrationDiagnostic: Equatable, Sendable {
         case .requiresApproval:
             "Background refresh needs approval in System Settings."
         case .notFound:
-            "Background refresh could not register its helper. Update or reinstall Context Panel, then use Repair background updates. Use Refresh now in the meantime."
+            "Automatic updates couldn't start. Update or reinstall Context Panel."
         case .failed:
-            "Background refresh could not be restored. Use Refresh now while Context Panel retries."
+            "Automatic updates couldn't start. Context Panel will try again."
         case .notUpdating:
-            "Background refresh is not updating. Use Refresh now while Context Panel retries."
+            "Automatic updates have fallen behind. Context Panel will try again."
         }
     }
 }

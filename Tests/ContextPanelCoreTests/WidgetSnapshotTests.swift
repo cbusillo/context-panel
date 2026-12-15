@@ -99,7 +99,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.state == .ready)
     #expect(widget.status == .healthy)
     #expect(widget.syncErrorMessage != nil)
-    #expect(widget.message == "Showing saved usage because the latest update failed.")
+    #expect(widget.message == "Couldn't update. Showing saved usage.")
 }
 
 @Test func companionStaleLoadMarksAFreshDocumentStale() {
@@ -147,7 +147,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     )
 
     #expect(widget.state == .failure)
-    #expect(widget.message == "Could not load usage from your Mac.")
+    #expect(widget.message == "Couldn't load usage from your Mac.")
     #expect(widget.syncErrorMessage != nil)
 }
 
@@ -213,7 +213,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.state == .stale)
     #expect(widget.status == .stale)
     #expect(widget.limits.count == 1)
-    #expect(widget.message.contains("data is old"))
+    #expect(widget.message.contains("Showing the last reading"))
     #expect(widget.hasProviderReconnectIssue == false)
     #expect(widget.refreshAttentionSummary?.singleProvider == .openAI)
 }
@@ -254,7 +254,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     )
 
     #expect(widget.hasProviderReconnectIssue == false)
-    #expect(widget.message == "Usage data is current.")
+    #expect(widget.message == "Usage is up to date.")
 }
 
 @Test func widgetSnapshotProblemTextNamesSingleExpiredResetProvider() {
@@ -283,7 +283,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     )
 
     #expect(widget.refreshAttentionSummary?.singleProvider == .google)
-    #expect(widget.message.contains("Google · Antigravity"))
+    #expect(widget.message.contains("Antigravity (Google)"))
 }
 
 @Test func providerRefreshAttentionDoesNotMakeUnrelatedWidgetLanesStale() throws {
@@ -424,7 +424,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.state == .stale)
     #expect(widget.status == .stale)
     #expect(widget.limits.first?.status == .limited)
-    #expect(widget.message.contains("data is old"))
+    #expect(widget.message.contains("Showing the last reading"))
 }
 
 @Test func widgetSnapshotKeepsFailureStatusWhenCachedLimitIsLimited() {
@@ -446,7 +446,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.state == .failure)
     #expect(widget.status == .failure)
     #expect(widget.limits.first?.status == .limited)
-    #expect(widget.message == "Reconnect account to update data.")
+    #expect(widget.message == "Couldn't update usage.")
 }
 
 @Test func widgetSnapshotUsesProviderFailureDetailForStaleProviderFailures() {
@@ -526,7 +526,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
 
     #expect(widget.state == .ready)
     #expect(widget.status == .healthy)
-    #expect(widget.message.contains("Google · Antigravity needs attention:"))
+    #expect(widget.message.contains("Antigravity (Google):"))
     #expect(widget.message.contains("bridge data could not be read"))
     #expect(widget.message.contains("setup is checked"))
     #expect(widget.message.contains("Reconnect") == false)
@@ -578,7 +578,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
 
     #expect(widget.state == .ready)
     #expect(widget.status == .healthy)
-    #expect(widget.message == "OpenAI · Expired OpenAI needs attention: Auth expired")
+    #expect(widget.message == "Expired OpenAI (OpenAI): Auth expired")
     #expect(widget.hasProviderReconnectIssue == true)
 }
 
@@ -915,7 +915,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
 
     #expect(widget.state == .ready)
     #expect(widget.needsProviderConnection)
-    #expect(widget.message == "Connect an account to show limits.")
+    #expect(widget.message == "Connect an account to see its limits.")
 }
 
 @Test func widgetSnapshotUsesSetupCopyWhenOnlyAuxiliaryLimitsAreAvailable() {
@@ -952,7 +952,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
     #expect(widget.usageSnapshot.mainLimitSummaries.isEmpty)
     #expect(widget.limits.isEmpty == false)
     #expect(widget.needsProviderConnection)
-    #expect(widget.message == "Connect an account to show limits.")
+    #expect(widget.message == "Connect an account to see its limits.")
 }
 
 @Test func widgetSnapshotKeepsMainLimitsVisibleWhenAnotherProviderFails() {
@@ -997,7 +997,7 @@ func timelineProviderLoadsRecentForecastHistoryOnceForAllEntries(useMirror: Bool
 
     #expect(widget.usageSnapshot.mainLimitSummaries.map(\.provider) == [.openAI])
     #expect(widget.needsProviderConnection == false)
-    #expect(widget.message != "Usage data is current.")
+    #expect(widget.message != "Usage is up to date.")
 }
 
 @Test func widgetSnapshotCarriesPromptCacheTelemetry() {
@@ -1591,7 +1591,7 @@ func widgetSnapshotDoesNotRequestRetiredLabFolderGrant(folder: String) throws {
 
     #expect(widget.status == .limited)
     #expect(openAI?.status == .limited)
-    #expect(widget.message == "Usage data is current.")
+    #expect(widget.message == "Usage is up to date.")
 }
 
 @Test func widgetMessageOmitsCloseLimitPressure() {
@@ -1619,7 +1619,7 @@ func widgetSnapshotDoesNotRequestRetiredLabFolderGrant(folder: String) throws {
 
     #expect(widget.status == .close)
     #expect(openAI?.status == .close)
-    #expect(widget.message == "Usage data is current.")
+    #expect(widget.message == "Usage is up to date.")
 }
 
 @Test func anthropicProviderSummaryUsesMainSummaryWhenNonMainLimitIsUnknown() {

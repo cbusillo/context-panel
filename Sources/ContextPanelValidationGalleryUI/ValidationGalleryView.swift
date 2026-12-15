@@ -215,10 +215,12 @@ public struct ValidationGalleryView: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(fixture.purpose)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                    if !fixture.purpose.isEmpty {
+                        Text(fixture.purpose)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
                 }
                 if fixture.id == fixtureID {
                     Image(systemName: "checkmark.circle.fill")
@@ -259,9 +261,11 @@ public struct ValidationGalleryView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(fixture.title)
                 .font(.title2.weight(.semibold))
-            Text(fixture.purpose)
-                .font(.body)
-                .foregroundStyle(.secondary)
+            if !fixture.purpose.isEmpty {
+                Text(fixture.purpose)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
             Text("Fixed presentation time: \(presentationDate.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.tertiary)

@@ -18,8 +18,8 @@ import Testing
     )
 
     let diagnosticDetail = try #require(presentation.diagnosticDetail)
-    #expect(presentation.title == "Update unavailable")
-    #expect(presentation.detail == "The watch could not load the latest usage from your Mac.")
+    #expect(presentation.title == "Couldn't update")
+    #expect(presentation.detail == "Couldn't load usage from your Mac.")
     #expect(presentation.tone == .failure)
     #expect(diagnosticDetail.contains("bearer [redacted]"))
     #expect(diagnosticDetail.contains("[email redacted]"))
@@ -70,7 +70,7 @@ import Testing
             syncErrorMessage: result.errorMessage
         )
 
-        #expect(presentation.detail == "The watch could not load the latest usage from your Mac.")
+        #expect(presentation.detail == "Couldn't load usage from your Mac.")
         #expect(presentation.diagnosticDetail == nil)
         #expect(presentation.diagnosticAccessibilityLabel == nil)
     }
@@ -125,7 +125,7 @@ import Testing
     #expect(!diagnosticDetail.hasSuffix(" …"))
 }
 
-@Test func watchSyncPresentationKeepsStaleSavedUsageCopyUnchanged() {
+@Test func watchSyncPresentationDistinguishesFailedUpdateFromOldReadings() {
     let failedRefresh = CompanionSyncLoadResult(
         document: nil,
         status: .stale,
@@ -144,11 +144,11 @@ import Testing
         syncErrorMessage: nil
     )
 
-    #expect(failedPresentation.title == "Saved usage is stale")
-    #expect(failedPresentation.detail == "Showing saved usage because the latest update failed.")
+    #expect(failedPresentation.title == "Showing saved usage")
+    #expect(failedPresentation.detail == "Couldn't get the latest usage from your Mac.")
     #expect(failedPresentation.diagnosticDetail == nil)
     #expect(failedPresentation.tone == .warning)
-    #expect(ageOnlyPresentation.detail == "Open Context Panel on your Mac to refresh this watch.")
+    #expect(ageOnlyPresentation.detail == "These readings are out of date.")
     #expect(ageOnlyPresentation.diagnosticDetail == nil)
 }
 

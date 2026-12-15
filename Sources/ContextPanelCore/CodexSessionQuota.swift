@@ -137,7 +137,7 @@ public struct CodexSessionQuotaConnector: ProviderConnector {
         var limits: [UsageLimit] = []
         var status: UsageStatus = .unknown
         var usageCredits: ProviderUsageCreditSummary?
-        var message: String? = "No quota observation in the selected account's session directory."
+        var message: String? = "No usage yet for this account."
         do {
             if let observation = try loader(now) {
                 let stale = now.timeIntervalSince(observation.observedAt) > SnapshotFreshness.appMaximumAge
@@ -150,14 +150,14 @@ public struct CodexSessionQuotaConnector: ProviderConnector {
                 }
                 let current = limits.filter { $0.presentationStatus(at: now, maximumAge: SnapshotFreshness.appMaximumAge) != .stale }
                 status = current.isEmpty ? .stale : UsageSnapshot(generatedAt: now, limits: current).aggregateStatus
-                message = status == .stale ? "Session quota is stale. Run this account in its own harness, then refresh." : nil
+                message = status == .stale ? "Showing the last reading. Use Codex on this account to get a new one." : nil
             }
         } catch CodexSessionQuotaError.sharedDirectory {
             status = .failure
-            message = "This session folder is shared across logins or multiple accounts. Use Select Codex Home or an account-specific sessions folder; shared history cannot identify the login."
+            message = "More than one account uses this folder. Choose the sessions folder for just this account."
         } catch {
             status = .failure
-            message = "The selected session quota directory cannot be read. Select it again in Settings."
+            message = "Couldn't open this sessions folder. Choose it again in Settings."
         }
         return ConnectorRefreshResult(generatedAt: now, reports: [ProviderConnectorReport(
             provider: provider, accountID: accountID, configuredAccountID: account.id,

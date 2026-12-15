@@ -54,11 +54,11 @@ public enum TVPresentationMode: String, CaseIterable, Codable, Equatable, Identi
     public var detail: String {
         switch self {
         case .fullDetail:
-            "Show safe account names, exact capacity, windows, and reset timing."
+            "Show account names, usage left, and reset times."
         case .projectOnly:
             "Hide account names and raw totals while keeping percentages, windows, and reset timing."
         case .countsOnly:
-            "Show percentages and provider or time-window status only."
+            "Show percentages and which limits are close."
         }
     }
 }
@@ -87,7 +87,7 @@ public struct TVRunwayPresentation: Equatable, Sendable {
         state = snapshot.state
         status = isRefreshing ? .loading : snapshot.status
         headline = isRefreshing
-            ? "Checking runway"
+            ? "Updating usage"
             : Self.headline(state: snapshot.state, status: snapshot.status)
         detail = Self.detail(snapshot: snapshot, isRefreshing: isRefreshing)
         generatedAt = snapshot.generatedAt
@@ -111,28 +111,28 @@ public struct TVRunwayPresentation: Equatable, Sendable {
         case .setupNeeded:
             return "Waiting for your Mac"
         case .stale:
-            return "Showing saved runway"
+            return "Showing saved usage"
         case .failure:
-            return "Runway needs attention"
+            return "Couldn't update usage"
         case .ready:
             break
         }
 
         return switch status {
         case .healthy:
-            "Agents have runway"
+            "Usage is available"
         case .close:
-            "Runway is getting tight"
+            "Getting close to a limit"
         case .limited:
-            "Capacity is limited"
+            "At a limit"
         case .stale:
-            "Showing saved runway"
+            "Showing saved usage"
         case .unknown:
-            "Some runway is unknown"
+            "Some usage is missing"
         case .failure:
-            "A provider needs attention"
+            "Couldn't update one or more accounts"
         case .loading:
-            "Checking runway"
+            "Updating usage"
         }
     }
 
@@ -146,7 +146,7 @@ public struct TVRunwayPresentation: Equatable, Sendable {
             return "Open Context Panel on your Mac to share usage with this Apple TV."
         }
         if snapshot.state == .stale {
-            return "Saved usage from your Mac may no longer reflect current usage."
+            return "These readings may be out of date."
         }
         if snapshot.state == .failure {
             return snapshot.message
@@ -513,7 +513,7 @@ public struct TVRunwayLane: Equatable, Identifiable, Sendable {
         )
         exactCapacityText = nil
         accountCountText = nil
-        detailText = accessAlert?.detail ?? "No fresh capacity data"
+        detailText = accessAlert?.detail ?? AccountTerms.noCurrentReading
         accountNames = mode == .fullDetail ? [report.accountName] : []
         metrics = []
     }

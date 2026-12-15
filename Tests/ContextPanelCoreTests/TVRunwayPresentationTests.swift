@@ -268,8 +268,8 @@ import Testing
 
     let presentation = TVRunwayPresentation(snapshot: stale, mode: .fullDetail, now: now)
 
-    #expect(presentation.headline == "Showing saved runway")
-    #expect(presentation.detail.contains("may no longer reflect current usage"))
+    #expect(presentation.headline == "Showing saved usage")
+    #expect(presentation.detail.contains("may be out of date"))
     #expect(!presentation.sections.isEmpty)
     #expect(presentation.sections.allSatisfy { $0.status == .stale })
     #expect(presentation.sections.flatMap(\.lanes).allSatisfy { $0.status == .stale })
@@ -325,7 +325,7 @@ import Testing
     #expect(openAI.lanes.filter { $0.kind == .accountStatus }.count == 1)
     #expect(statusLane.title == "Team status")
     #expect(statusLane.status == .failure)
-    #expect(statusLane.detailText == "No fresh capacity data")
+    #expect(statusLane.detailText == AccountTerms.noCurrentReading)
     #expect(statusLane.accountNames == ["Team"])
 
     let hiddenPresentation = TVRunwayPresentation(snapshot: partial, mode: .projectOnly, now: now)
@@ -401,7 +401,7 @@ import Testing
     )
 
     #expect(presentation.status == .loading)
-    #expect(presentation.headline == "Checking runway")
+    #expect(presentation.headline == "Updating usage")
     #expect(presentation.detail == "Refreshing usage from your Mac.")
     #expect(!presentation.sections.isEmpty)
 }

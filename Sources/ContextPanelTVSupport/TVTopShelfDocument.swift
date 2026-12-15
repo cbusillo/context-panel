@@ -191,7 +191,7 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
             case .close, .limited, .stale, .failure, .loading:
                 statusLabel(section.status)
             case .healthy, .unknown:
-                capacityLane?.kind == .accountStatus ? "No fresh capacity" : "Unknown"
+                capacityLane?.kind == .accountStatus ? AccountTerms.noCurrentReading : "Unknown"
             }
         }
         let detail = detailText(lane: displayLane, mode: mode, fallbackStatus: section.status)
@@ -224,7 +224,7 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
         lane: TVRunwayLane,
         fallbackStatus: UsageStatus
     ) -> String {
-        guard let detail = lane.detailText, detail != "No fresh capacity data" else {
+        guard let detail = lane.detailText, detail != AccountTerms.noCurrentReading else {
             return statusLabel(fallbackStatus)
         }
         let headline = lane.title.split(separator: "·").first.map {

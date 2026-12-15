@@ -699,7 +699,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 failureReport(
                     account: account,
                     now: now,
-                    message: "Antigravity bridge data could not be read. The last good quota remains available while setup is checked."
+                    message: "Couldn't read the latest usage from Antigravity."
                 )
             })
         }
@@ -724,8 +724,8 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: now,
                 limits: [],
                 status: .unknown,
-                errorMessage: "Antigravity bridge setup is required. Copy the setup command from Context Panel and paste it into Terminal once. Later AGY runs publish quota automatically.",
-            accountIdentityStatus: .notExposedByConnector
+                errorMessage: "To see Antigravity usage, click Copy Setup in Settings and paste the command into Terminal.",
+                accountIdentityStatus: .notExposedByConnector
             )
         }
 
@@ -733,7 +733,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
             return failureReport(
                 account: account,
                 now: now,
-                message: "Antigravity bridge data had an invalid observation time."
+                message: "Antigravity sent a reading dated in the future. Check your Mac's clock."
             )
         }
 
@@ -755,8 +755,8 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: snapshot.observedAt,
                 limits: [],
                 status: .unknown,
-                errorMessage: "The Antigravity bridge is active, but AGY did not report active quota buckets.",
-            accountIdentityStatus: .notExposedByConnector
+                errorMessage: "Antigravity didn't send any limits.",
+                accountIdentityStatus: .notExposedByConnector
             )
         }
 

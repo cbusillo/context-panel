@@ -509,6 +509,24 @@ public extension StoredProviderReport {
         guard let errorMessage else { return nil }
         return errorMessage
     }
+
+    var updateDetail: String? {
+        let providerName = provider.displayName
+        let target = accountName == providerName ? providerName : "\(accountName) (\(providerName))"
+        switch status {
+        case .stale:
+            return "\(target) is still showing an older reading."
+        case .unknown, .failure:
+            if let message = userFacingErrorMessage, !message.isEmpty {
+                return "\(target): \(message)"
+            }
+            return status == .failure
+                ? "Couldn't update \(target). Check this account in Settings."
+                : "\(target) didn't send a complete update."
+        case .healthy, .close, .limited, .loading:
+            return nil
+        }
+    }
 }
 
 private extension StoredProviderReport {
@@ -619,48 +637,23 @@ public struct RefreshAttentionSummary: Codable, Equatable, Sendable {
 
     public var refreshNeededTitle: String {
         if let singleProvider {
-            return "\(singleProvider.displayName) refresh needed"
+            return "Waiting for \(singleProvider.displayName)"
         }
-        if providers.count > 1 {
-            return "Provider refresh needed"
-        }
-        return "Refresh needed"
+        return "Waiting for an update"
     }
 
     public var refreshNeededDetail: String {
-        if let report = reports.first {
-            let target = "\(report.provider.displayName) · \(report.accountName)"
-            switch report.status {
-            case .stale:
-                return "\(target) returned stale data. Refresh now, then check that provider if it persists."
-            case .unknown:
-                if let errorMessage = report.userFacingErrorMessage,
-                   !errorMessage.isEmpty {
-                    return "\(target) needs attention: \(errorMessage)"
-                }
-                return "\(target) did not return a complete refresh report. Refresh now, then check that provider if it persists."
-            case .failure:
-                if let errorMessage = report.userFacingErrorMessage,
-                   !errorMessage.isEmpty {
-                    return "\(target) needs attention: \(errorMessage)"
-                }
-                return "\(target) needs attention. Reconnect this account, then refresh."
-            case .healthy, .close, .limited, .loading:
-                break
-            }
+        if let detail = reports.first?.updateDetail {
+            return detail
         }
 
         if let limit = expiredResetLimits.first {
-            let target = "\(limit.provider.displayName) · \(limit.accountName)"
-            let window = limit.windowLabel ?? limit.label
-            return "\(target) still reports an expired \(window) reset window. Refresh now, then check that provider if it persists."
+            let provider = limit.provider.displayName
+            let account = limit.accountName == provider ? provider : "\(limit.accountName) (\(provider))"
+            return "Waiting for \(account)'s first reading after its reset."
         }
 
-        if isSnapshotAgeStale {
-            return "The latest data is old. Refresh Context Panel to update provider data."
-        }
-
-        return "Refresh Context Panel to update provider data."
+        return isSnapshotAgeStale ? "Showing the last reading." : "Waiting for an update."
     }
 }
 

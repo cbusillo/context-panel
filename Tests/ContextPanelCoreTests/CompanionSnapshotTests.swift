@@ -900,7 +900,7 @@ func companionSyncPresentationHidesRemoteDeliverySource(source: CompanionSyncSou
 
     #expect(presentation.title == "Synced from Mac")
     #expect(presentation.symbol == "checkmark.icloud")
-    #expect(presentation.usageSummary == "1 provider needs attention.")
+    #expect(presentation.usageSummary == "Couldn't update one provider.")
 }
 
 @Test func companionSyncPresentationPluralizesProviderFailures() throws {
@@ -935,7 +935,7 @@ func companionSyncPresentationHidesRemoteDeliverySource(source: CompanionSyncSou
         result: CompanionSyncLoadResult(document: document, status: .failure)
     )
 
-    #expect(presentation.usageSummary == "2 providers need attention.")
+    #expect(presentation.usageSummary == "Couldn't update 2 providers.")
 }
 
 @Test func companionSyncPresentationSanitizesTransportFailures() throws {
@@ -972,8 +972,8 @@ func companionSyncPresentationHidesRemoteDeliverySource(source: CompanionSyncSou
         result: CompanionSyncLoadResult(document: nil, status: .unknown)
     )
 
-    #expect(stale.title == "Saved usage is stale")
-    #expect(failure.title == "Sync unavailable")
+    #expect(stale.title == "Usage is out of date")
+    #expect(failure.title == "Couldn't update")
     #expect(loading.title == "Checking for updates")
     #expect(unknown.title == "Waiting for your Mac")
 }
@@ -1490,7 +1490,7 @@ func companionSyncPresentationHidesRemoteDeliverySource(source: CompanionSyncSou
     #expect(widget.promptCacheObservations.first?.accountID == widget.limits.first?.accountID)
     #expect(widget.promptCacheWidgetState == .available)
     #expect(widget.promptCacheSummary.latestHitRate == 0.9)
-    #expect(widget.message == "Usage data is current.")
+    #expect(widget.message == "Usage is up to date.")
 }
 
 @Test func widgetSnapshotFromCompanionSyncKeepsExpiredReadingSavedDuringResetRetry() throws {
@@ -2806,7 +2806,7 @@ func companionSyncPresentationHidesRemoteDeliverySource(source: CompanionSyncSou
     #expect(widget.state == .ready)
     #expect(widget.status == .close)
     #expect(widget.refreshAttentionSummary == nil)
-    #expect(widget.message == "Usage data is current.")
+    #expect(widget.message == "Usage is up to date.")
 }
 
 @Test func companionWidgetSnapshotDoesNotMaskExpiredHealthyMirrorAsDeliveryDelay() {
@@ -3387,7 +3387,7 @@ private extension JSONDecoder {
         now: observedAt.addingTimeInterval(SnapshotFreshness.companionProviderMaximumAge + 1)
     )
     #expect(current.title == "Synced from Mac")
-    #expect(stale.title == "Saved usage is stale")
+    #expect(stale.title == "Usage is out of date")
     #expect(stale.usageUpdatedAt == observedAt)
 }
 
@@ -3405,7 +3405,7 @@ private extension JSONDecoder {
         )
     )
     let presentation = CompanionSyncPresentation(result: result, now: receivedAt)
-    #expect(presentation.title == "Saved usage is stale")
+    #expect(presentation.title == "Usage is out of date")
     #expect(presentation.usageUpdatedAt == observedAt)
 }
 
@@ -3467,7 +3467,7 @@ private extension JSONDecoder {
     )
     let result = CompanionSyncLoadResult(document: CompanionSyncDocument(snapshot: snapshot), status: .healthy)
     let presentation = CompanionSyncPresentation(result: result, now: now)
-    #expect(presentation.title == "Saved usage is stale")
+    #expect(presentation.title == "Usage is out of date")
     #expect(presentation.usageUpdatedAt == observedAt)
 }
 

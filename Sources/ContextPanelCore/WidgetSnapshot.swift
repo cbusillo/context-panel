@@ -266,7 +266,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
                 status: result.status,
                 message: result.errorMessage == nil
                     ? "Open Context Panel on your Mac to share usage."
-                    : "Could not load usage from your Mac.",
+                    : "Couldn't load usage from your Mac.",
                 syncErrorMessage: result.errorMessage
             )
         }
@@ -354,7 +354,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
                     stored: stored,
                     refreshAttentionSummary: syncDeliveryDelayed ? nil : refreshAttentionSummary
                 )
-                : "Showing saved usage because the latest update failed.",
+                : "Couldn't update. Showing saved usage.",
             refreshAttentionSummary: syncDeliveryDelayed ? nil : refreshAttentionSummary,
             syncErrorMessage: result.errorMessage,
             accountDisplayMetadata: document.accountDisplayMetadata,
@@ -406,21 +406,21 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         switch state {
         case .ready:
             if stored.snapshot.mainLimitSummaries.isEmpty, stored.reports.contains(where: { $0.status == .failure }) {
-                return "Connect an account to show limits."
+                return "Connect an account to see its limits."
             }
             if let refreshNeededDetail = refreshAttentionSummary?.refreshNeededDetail {
                 return refreshNeededDetail
             }
-            return "Usage data is current."
+            return "Usage is up to date."
         case .setupNeeded:
             return "Set up Context Panel in the app."
         case .stale:
             if let refreshNeededDetail = refreshAttentionSummary?.refreshNeededDetail {
                 return refreshNeededDetail
             }
-            return "Refresh Context Panel to update data."
+            return "Showing the last reading."
         case .failure:
-            return "Reconnect account to update data."
+            return "Couldn't update usage."
         }
     }
 
