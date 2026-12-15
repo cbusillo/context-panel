@@ -447,6 +447,18 @@ private extension UseNextRanking {
     #expect(ranking([empty]).useNextAccountID == nil)
 }
 
+// Breaks if a pace-based 5-hour hold reads as a nearly used window (#1257).
+@Test func fiveHourHoldSaysWhetherTheWindowIsNearlyUsedOrThePaceWouldFinishIt() throws {
+    let paced = Fixture(name: "paced", weeklyUsed: 10, resetHours: 100, burn: 1,
+        fiveHourUsed: 21, fiveHourResetHours: 3.3, fiveHourBurn: 28.2)
+    let full = Fixture(name: "full", weeklyUsed: 10, resetHours: 100, burn: 1, fiveHourUsed: 97)
+    let result = ranking([paced, full])
+    let pace = try #require(result.exclusion(paced)).reason
+    let nearlyUsed = try #require(result.exclusion(full)).reason
+    #expect(pace != nearlyUsed)
+    #expect(pace.contains("79% left") && pace.contains("28% an hour"))
+}
+
 @Test func accountStrategyCapsTargetsAtTheKnownShortWindowAndDoesNotPromiseImpossibleDepletion() throws {
     let limited = Fixture(name: "limited", weeklyUsed: 80, resetHours: 0.5, burn: 1,
         fiveHourUsed: 95, fiveHourResetHours: 0.1, fiveHourBurn: 10)

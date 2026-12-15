@@ -361,11 +361,18 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             if let gate = row.fiveHourGate, gate.isCurrent || (gate.naturalResetAt ?? .distantPast) > now,
                let gateFraction = gate.remainingFraction {
                 let hours = gate.naturalResetAt.map { max(0, $0.timeIntervalSince(now) / 3_600) } ?? 0
-                if gateFraction * 100 < fiveHourGatePoints || (gate.isCurrent && (gate.burnPoints ?? 0) * hours >= gateFraction * 100) {
-                    if !row.spendsUsageCredits {
-                        exclude("5-hour limit nearly used; free again at its 5-hour reset", gate.naturalResetAt)
-                        gatedUntil = gate.naturalResetAt ?? refill
-                    }
+                let left = gateFraction * 100
+                let burn = gate.isCurrent ? gate.burnPoints ?? 0 : 0
+                // Two holds read differently: a window that is nearly used, and one the current pace would finish (#1257).
+                let reason: String? = if left < fiveHourGatePoints {
+                    "5-hour limit nearly used; free again at its 5-hour reset"
+                } else if burn > 0, burn * hours >= left {
+                    "5-hour limit would run out before its reset at this pace (\(Int(left.rounded()))% left, "
+                        + "using about \(Int(burn.rounded()))% an hour)"
+                } else { nil }
+                if let reason, !row.spendsUsageCredits {
+                    exclude(reason, gate.naturalResetAt)
+                    gatedUntil = gate.naturalResetAt ?? refill
                 }
             }
             if remaining <= 0 && !row.spendsUsageCredits && gatedUntil == nil {
