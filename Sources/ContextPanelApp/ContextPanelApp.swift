@@ -2682,11 +2682,11 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard !hasLegacyAuthorization(account) else { return nil }
 
         guard let storedSnapshot else {
-            return SettingsAccountRefreshSummary(text: "No readings yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No update yet", status: .unknown)
         }
         let reports = storedSnapshot.reports.filter { account.matchesProviderReport($0) }
         guard !reports.isEmpty else {
-            return SettingsAccountRefreshSummary(text: "No readings yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No update yet", status: .unknown)
         }
 
         let refreshSubject = refreshSubjectText(for: account)
@@ -2719,7 +2719,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         } else {
             accountText = successfulReports.first?.accountName ?? account.displayName
         }
-        return SettingsAccountRefreshSummary(text: "Usage is up to date for \(accountText).", status: .healthy)
+        return SettingsAccountRefreshSummary(text: "Last update worked for \(accountText).", status: .healthy)
     }
 
     private func refreshSubjectText(for account: LocalProviderAccountConfiguration) -> String {
