@@ -2438,7 +2438,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     func forgetAntigravityBridgeData() {
         do {
             try antigravityBridgeStore?.delete()
-            noticeMessage = "Forgot the saved AGY quota data."
+            noticeMessage = "Cleared saved Antigravity usage."
             errorMessage = nil
         } catch {
             noticeMessage = nil
@@ -2682,11 +2682,11 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard !hasLegacyAuthorization(account) else { return nil }
 
         guard let storedSnapshot else {
-            return SettingsAccountRefreshSummary(text: "No refresh yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No readings yet", status: .unknown)
         }
         let reports = storedSnapshot.reports.filter { account.matchesProviderReport($0) }
         guard !reports.isEmpty else {
-            return SettingsAccountRefreshSummary(text: "No refresh report yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No readings yet", status: .unknown)
         }
 
         let refreshSubject = refreshSubjectText(for: account)
@@ -2697,20 +2697,20 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             )
         }
         if !reports.reconnectBlockingFailures(coveredBy: storedSnapshot.snapshot.limits).isEmpty {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) failed; see Diagnostics", status: .failure)
+            return SettingsAccountRefreshSummary(text: "Couldn't update usage. See Diagnostics.", status: .failure)
         }
         if reports.contains(where: { $0.status == .stale }) {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) stale", status: .stale)
+            return SettingsAccountRefreshSummary(text: "Showing an older reading.", status: .stale)
         }
         if reports.contains(where: { $0.status == .unknown }) {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) unknown", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "Waiting for a reading.", status: .unknown)
         }
 
         let successfulReports = reports.filter { report in
             report.status != .failure && report.status != .stale && report.status != .unknown
         }
         guard !successfulReports.isEmpty else {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) unavailable", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No reading available.", status: .unknown)
         }
         let count = successfulReports.count
         let accountText: String
@@ -2719,7 +2719,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         } else {
             accountText = successfulReports.first?.accountName ?? account.displayName
         }
-        return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) healthy: \(accountText)", status: .healthy)
+        return SettingsAccountRefreshSummary(text: "Usage is up to date for \(accountText).", status: .healthy)
     }
 
     private func refreshSubjectText(for account: LocalProviderAccountConfiguration) -> String {
