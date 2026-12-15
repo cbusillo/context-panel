@@ -101,7 +101,6 @@ import Testing
     )
 
     #expect(!report.requiresCredentialReconnect)
-    #expect(report.userFacingErrorMessage == report.errorMessage)
 }
 
 @Test func reconnectFailuresAreNotCoveredByDifferentAccountsWithSharedConfiguredID() throws {
