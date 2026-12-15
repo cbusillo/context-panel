@@ -87,7 +87,7 @@ private struct QuotaFixture {
         let report = try #require(await connector.refresh(now: fixture.now).reports.first)
         #expect(report.status == .failure)
         #expect(report.limits.isEmpty)
-        #expect(report.errorMessage?.contains("multiple accounts") == true)
+        #expect(report.errorMessage?.contains("sessions folder for just this account") == true)
     }
     var missing = fixture.account()
     missing.codexQuotaPath = fixture.root.appendingPathComponent("missing").path
