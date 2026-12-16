@@ -517,6 +517,7 @@ public enum AccountConnectorFactory {
         bookmarkStore: SecureFileBookmarkStore? = nil,
         credentialStore: (any ProviderCredentialStoring)? = nil,
         googleAntigravitySnapshotLoader: (any GoogleAntigravityQuotaSnapshotLoading)? = nil,
+        googleAntigravityAccountStore: GoogleAntigravityAccountStore? = nil,
         requiresBookmarkedAuthFiles: Bool = ContextPanelLocations.isRunningInAppSandbox,
         identityResolver: ProviderAccountIdentityResolver? = nil,
         codexSignInRecovery: CodexSignInRecovery? = nil
@@ -569,7 +570,7 @@ public enum AccountConnectorFactory {
                     )],
                     snapshotLoader: snapshotLoader,
                     identityResolver: identityResolver,
-                    accountStore: identityResolver == nil ? nil : .standard()
+                    accountStore: identityResolver == nil ? nil : googleAntigravityAccountStore ?? .standard()
                 )
             case .claudeOAuthUsage:
                 let effectiveCredentialStore: any ProviderCredentialStoring = credentialStore ?? ProviderCredentialStore()

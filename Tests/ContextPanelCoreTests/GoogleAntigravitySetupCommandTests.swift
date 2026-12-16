@@ -83,6 +83,28 @@ import Testing
     #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
     #expect(try read(hooks) == ["other": other] as NSDictionary)
 
+    // A command that only starts with Context Panel's is the user's own; neither setup nor removal touches it.
+    let composed: [String: Any] = ["statusLine": ["type": "command", "padding": 1,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle) + " ; my-status"]]
+    try write(composed, to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings) == composed as NSDictionary)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(settings) == composed as NSDictionary)
+
+    // Context Panel's own status line keeps the user's extra options when setup runs again.
+    try write(["statusLine": ["type": "command", "padding": 1,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)]], to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings)["statusLine"] as? NSDictionary == ["type": "command", "padding": 1, "stack_with_default": true,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)] as NSDictionary)
+
+    // An unreadable settings file doesn't stop the Stop hook from being removed.
+    try Data("{broken".utf8).write(to: settings)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(hooks) == ["other": other] as NSDictionary)
+    #expect(try Data(contentsOf: settings) == Data("{broken".utf8))
+
     try Data("{broken".utf8).write(to: hooks)
     #expect(try run(setup) != 0)
     #expect(try Data(contentsOf: hooks) == Data("{broken".utf8))

@@ -584,13 +584,16 @@ public enum GoogleAntigravityUsageBridge {
         store: GoogleAntigravityUsageSnapshotStore,
         configuration: AccountConfigurationDocument,
         runner: SnapshotRefreshRunner,
+        accountStore: GoogleAntigravityAccountStore? = nil,
         now: @Sendable () -> Date = Date.init
     ) async throws -> SnapshotRefreshRunDecision? {
         var googleConfiguration = configuration
         googleConfiguration.accounts.removeAll { $0.connectorKind != .googleAntigravityQuota }
         guard let connector = AccountConnectorFactory.connectors(
             from: googleConfiguration,
-            googleAntigravitySnapshotLoader: store
+            googleAntigravitySnapshotLoader: store,
+            googleAntigravityAccountStore: accountStore,
+            identityResolver: runner.service.accountIdentityResolver
         ).first else { return nil }
         var hold: SnapshotRefreshLock.Hold?
         if let lock = runner.lock {
@@ -677,7 +680,8 @@ public struct GoogleAntigravityAccountStore: Sendable {
     /// The status line runs on every agent state change; the Keychain is written at most hourly per account.
     static let rewriteInterval: TimeInterval = 3_600
     private static let keychainAccountID = "google:antigravity-account"
-    private struct Reading: Codable { let email: String; let observedAt: Date }
+    /// `since` is when this account was first seen; quota observed before it may belong to the previous account.
+    private struct Reading: Codable { let email: String; let since: Date; let observedAt: Date }
     private let store: any ProviderCredentialStoring
 
     public init(store: any ProviderCredentialStoring) { self.store = store }
@@ -689,18 +693,22 @@ public struct GoogleAntigravityAccountStore: Sendable {
     @discardableResult
     public func record(email: String, now: Date) -> Bool {
         guard let email = ProviderAccountIdentityMaterial.normalizedGoogleEmail(email) else { return false }
-        if let saved = load(), saved.email == email, saved.observedAt <= now,
+        let saved = load()
+        if let saved, saved.email == email, saved.observedAt <= now,
            now.timeIntervalSince(saved.observedAt) < Self.rewriteInterval { return false }
+        let since = saved.flatMap { $0.email == email && $0.since <= now ? $0.since : nil } ?? now
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(Reading(email: email, observedAt: now)) else { return false }
+        guard let data = try? encoder.encode(Reading(email: email, since: since, observedAt: now)) else { return false }
         return (try? store.save(data, accountID: Self.keychainAccountID)) != nil
     }
 
-    /// The identity material for a reading from the last week, or nil.
-    public func material(now: Date) -> ProviderAccountIdentityMaterial? {
+    /// The identity material for a reading from the last week, or nil. With a quota time, the quota must
+    /// postdate the account's first sighting, so a switched account never claims the previous one's reading.
+    public func material(now: Date, quotaObservedAt: Date? = nil) -> ProviderAccountIdentityMaterial? {
         guard let reading = load(), reading.observedAt <= now.addingTimeInterval(5 * 60),
-              now.timeIntervalSince(reading.observedAt) <= Self.freshness else { return nil }
+              now.timeIntervalSince(reading.observedAt) <= Self.freshness,
+              quotaObservedAt.map({ $0 >= reading.since }) ?? true else { return nil }
         return .googleAccount(email: reading.email)
     }
 
@@ -758,19 +766,28 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
     }
 
     private struct Identity {
+        /// Each Google account gets its own history, separate from the unverified lane, as Codex accounts do.
+        let localAccountID: String
+        let legacyAccountID: String?
         let shared: SharedProviderAccountIdentity?
         let status: ProviderAccountIdentityStatus
     }
 
-    /// Google's local account ID never changes with its identity, so sharing on or off never splits history.
-    private func identity(localAccountID: String, now: Date) async -> Identity {
-        guard let accountStore else { return Identity(shared: nil, status: .notExposedByConnector) }
-        guard let material = accountStore.material(now: now) else {
-            return Identity(shared: nil, status: accountStore.hasReading ? .providerIdentityUnavailable : .notExposedByConnector)
+    private func identity(account: GoogleAntigravityAccountConfiguration, now: Date, quotaObservedAt: Date?) async -> Identity {
+        let unverified = ConnectorRedactor.localAccountID(provider: provider, stableID: account.accountID)
+        guard let accountStore else {
+            return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil, status: .notExposedByConnector)
         }
-        guard let identityResolver else { return Identity(shared: nil, status: .resolutionNotEnabled) }
-        return Identity(shared: await identityResolver.resolve(material)?.bound(toLocalAccountID: localAccountID),
-            status: .waitingForSharedKey)
+        guard let identityResolver else {
+            return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil, status: .resolutionNotEnabled)
+        }
+        guard let material = accountStore.material(now: now, quotaObservedAt: quotaObservedAt) else {
+            return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil,
+                status: accountStore.hasReading ? .providerIdentityUnavailable : .notExposedByConnector)
+        }
+        let history = material.localHistoryID(configurationID: account.accountID)
+        return Identity(localAccountID: history, legacyAccountID: unverified,
+            shared: await identityResolver.resolve(material)?.bound(toLocalAccountID: history), status: .waitingForSharedKey)
     }
 
     public func refresh(now: Date) async -> ConnectorRefreshResult {
@@ -780,7 +797,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
         } catch {
             var reports: [ProviderConnectorReport] = []
             for account in accounts {
-                let identity = await identity(localAccountID: localAccountID(account), now: now)
+                let identity = await identity(account: account, now: now, quotaObservedAt: nil)
                 reports.append(failureReport(account: account, now: now, message: Self.unreadableMessage, identity: identity))
             }
             return ConnectorRefreshResult(generatedAt: now, reports: reports)
@@ -788,14 +805,10 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
 
         var reports: [ProviderConnectorReport] = []
         for account in accounts {
-            let identity = await identity(localAccountID: localAccountID(account), now: now)
+            let identity = await identity(account: account, now: now, quotaObservedAt: snapshot?.observedAt)
             reports.append(report(account: account, snapshot: snapshot, now: now, identity: identity))
         }
         return ConnectorRefreshResult(generatedAt: now, reports: reports)
-    }
-
-    private func localAccountID(_ account: GoogleAntigravityAccountConfiguration) -> String {
-        ConnectorRedactor.localAccountID(provider: provider, stableID: account.accountID)
     }
 
     private func report(
@@ -804,7 +817,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
         now: Date,
         identity: Identity
     ) -> ProviderConnectorReport {
-        let localAccountID = localAccountID(account)
+        let localAccountID = identity.localAccountID
         guard let snapshot else {
             return ProviderConnectorReport(
                 provider: provider,
@@ -815,7 +828,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 limits: [],
                 status: .unknown,
                 errorMessage: Self.setupMessage,
-                sharedAccountIdentity: identity.shared,
+                legacyAccountID: identity.legacyAccountID, sharedAccountIdentity: identity.shared,
                 accountIdentityStatus: identity.status
             )
         }
@@ -848,7 +861,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 limits: [],
                 status: .unknown,
                 errorMessage: Self.missingLimitsMessage,
-                sharedAccountIdentity: identity.shared,
+                legacyAccountID: identity.legacyAccountID, sharedAccountIdentity: identity.shared,
                 accountIdentityStatus: identity.status
             )
         }
@@ -862,7 +875,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
             limits: limits,
             status: nil,
             errorMessage: nil,
-            sharedAccountIdentity: identity.shared,
+            legacyAccountID: identity.legacyAccountID, sharedAccountIdentity: identity.shared,
             accountIdentityStatus: identity.status
         )
     }
@@ -875,14 +888,14 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
     ) -> ProviderConnectorReport {
         ProviderConnectorReport(
             provider: provider,
-            accountID: localAccountID(account),
+            accountID: identity.localAccountID,
             configuredAccountID: account.accountID,
             accountName: account.accountName,
             generatedAt: now,
             limits: [],
             status: .failure,
             errorMessage: message,
-            sharedAccountIdentity: identity.shared,
+            legacyAccountID: identity.legacyAccountID, sharedAccountIdentity: identity.shared,
             accountIdentityStatus: identity.status
         )
     }
@@ -1023,11 +1036,14 @@ public enum GoogleAntigravityUsageSetup {
                 if (!fm.setAttributesOfItemAtPathError({NSFilePosixPermissions: 384}, path, null)) throw Error('Cannot protect ' + path);
             }
             const hooks = read(hooksPath);
-            const settings = read(settingsPath);
+            // Removal still clears the hook when settings.json can't be read.
+            let settings = null;
+            let settingsError = null;
+            try { settings = read(settingsPath); } catch (error) { if (installing) throw error; settingsError = error; }
             const status = settings && settings.statusLine;
             const command = typeof status === 'string' ? status : status && status.command;
             // Context Panel's own status line, current or from before the Stop hook; never someone else's.
-            const ours = typeof command === 'string' && /^(?:'(?:[^']|'\\'')*\/ContextPanelRefreshAgent'|"(?:[^"\\]|\\.)*\/ContextPanelRefreshAgent"|[^\s'"]*\/ContextPanelRefreshAgent|ContextPanelRefreshAgent)\s+--ingest-antigravity-(?:status-line|account)(?:\s|$)/.test(command.trim());
+            const ours = typeof command === 'string' && /^(?:'(?:[^']|'\\'')*\/ContextPanelRefreshAgent'|"(?:[^"\\]|\\.)*\/ContextPanelRefreshAgent"|[^\s'"]*\/ContextPanelRefreshAgent|ContextPanelRefreshAgent)\s+--ingest-antigravity-(?:status-line|account)$/.test(command.trim());
             let keptOwnStatusLine = false;
             if (installing) {
                 const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
@@ -1036,7 +1052,8 @@ public enum GoogleAntigravityUsageSetup {
                 write(hooksPath, value);
                 if (status === undefined || status === null || ours) {
                     const next = settings || {};
-                    next.statusLine = {type: 'command', command: \#(statusLineJSON), stack_with_default: true};
+                    const previous = status && typeof status === 'object' ? status : {};
+                    next.statusLine = Object.assign({}, previous, {type: 'command', command: \#(statusLineJSON), stack_with_default: true});
                     write(settingsPath, next);
                 } else {
                     keptOwnStatusLine = true;
@@ -1052,7 +1069,8 @@ public enum GoogleAntigravityUsageSetup {
                 }
             }
             return 'Context Panel hook ' + (installing ? 'installed' : 'removed') + '. Restart existing AGY sessions.'
-                + (keptOwnStatusLine ? ' Your own AGY status line was kept, so other devices won\'t show this Google account.' : '');
+                + (keptOwnStatusLine ? ' Your own AGY status line was kept, so other devices won\'t show this Google account.' : '')
+                + (settingsError ? ' AGY settings could not be read, so its status line was left as it is.' : '');
         }
         CONTEXT_PANEL_JSON
         """#

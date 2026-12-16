@@ -36,24 +36,45 @@ private func connector(_ store: GoogleAntigravityAccountStore?, resolves: Bool =
 }
 
 // Breaks if Google never gets a shared identity, which keeps it off every other device (#1269).
-@Test func googleReportSharesTheStatusLineAccountAndKeepsItsLocalAccountID() async throws {
+@Test func googleReportSharesTheStatusLineAccountUnderItsOwnHistory() async throws {
     let store = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
-    #expect(GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "Person@Example.invalid"), store: store, now: accountNow))
+    #expect(GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "Person@Example.invalid"),
+        store: store, now: accountNow.addingTimeInterval(-60)))
     let shared = try #require(await connector(store).refresh(now: accountNow).reports.first)
     let local = try #require(await connector(nil).refresh(now: accountNow).reports.first)
 
+    let material = try #require(ProviderAccountIdentityMaterial.googleAccount(email: "person@example.invalid"))
     #expect(shared.accountIdentityStatus == .verified)
-    let identity = try #require(shared.sharedAccountIdentity)
-    #expect(identity == accountKey.identity(for: try #require(.googleAccount(email: "person@example.invalid"))).bound(toLocalAccountID: local.accountID))
-    #expect(shared.accountID == local.accountID)
+    #expect(shared.accountID == material.localHistoryID(configurationID: "google-antigravity-default"))
+    #expect(shared.sharedAccountIdentity == accountKey.identity(for: material).bound(toLocalAccountID: shared.accountID))
+    #expect(shared.legacyAccountID == local.accountID)
+    #expect(shared.limits.allSatisfy { $0.accountID == shared.accountID })
     #expect(local.sharedAccountIdentity == nil)
     #expect(local.accountIdentityStatus == .notExposedByConnector)
+}
+
+// Breaks if a newly signed-in account claims the quota the previous account left behind.
+@Test func googleNeverSharesQuotaObservedBeforeTheAccountWasFirstSeen() async throws {
+    let store = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "first@example.invalid"), store: store, now: accountNow.addingTimeInterval(-600))
+    let first = try #require(await connector(store).refresh(now: accountNow).reports.first)
+    // The quota fixture was observed at accountNow; a switch after that must not inherit it.
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: store, now: accountNow.addingTimeInterval(30))
+    let switched = try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(60)).reports.first)
+    let unverified = try #require(await connector(nil).refresh(now: accountNow).reports.first)
+
+    #expect(first.accountIdentityStatus == .verified)
+    #expect(switched.sharedAccountIdentity == nil)
+    #expect(switched.accountID == unverified.accountID)
+    // Seeing the same account again keeps its first sighting, so the earlier quota stays unclaimed.
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: store, now: accountNow.addingTimeInterval(5_000))
+    #expect(try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(5_000)).reports.first).sharedAccountIdentity == nil)
 }
 
 // Breaks if a switched or abandoned account keeps sharing after its last reading goes stale.
 @Test func googleStopsSharingAWeekAfterTheLastStatusLineReading() async throws {
     let store = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
-    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "person@example.invalid"), store: store, now: accountNow)
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "person@example.invalid"), store: store, now: accountNow.addingTimeInterval(-60))
     let later = accountNow.addingTimeInterval(GoogleAntigravityAccountStore.freshness + 60)
     let report = try #require(await connector(store).refresh(now: later).reports.first)
     #expect(report.sharedAccountIdentity == nil)
