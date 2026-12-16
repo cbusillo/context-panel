@@ -677,6 +677,11 @@ public protocol GoogleAntigravityQuotaSnapshotLoading: Sendable {
 extension GoogleAntigravityUsageSnapshotStore: GoogleAntigravityQuotaSnapshotLoading {}
 
 public struct GoogleAntigravityQuotaConnector: ProviderConnector {
+    static let unreadableMessage = "Antigravity bridge data could not be read. The last good quota remains available while setup is checked."
+    static let setupMessage = "Antigravity bridge setup is required. Copy the setup command from Context Panel and paste it into Terminal once. Later AGY runs publish quota automatically."
+    static let futureReadingMessage = "Antigravity bridge data had an invalid observation time."
+    static let missingLimitsMessage = "The Antigravity bridge is active, but AGY did not report active quota buckets."
+
     public let provider: Provider = .google
 
     private let accounts: [GoogleAntigravityAccountConfiguration]
@@ -699,7 +704,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 failureReport(
                     account: account,
                     now: now,
-                    message: "Antigravity bridge data could not be read. The last good quota remains available while setup is checked."
+                    message: Self.unreadableMessage
                 )
             })
         }
@@ -724,8 +729,8 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: now,
                 limits: [],
                 status: .unknown,
-                errorMessage: "Antigravity bridge setup is required. Copy the setup command from Context Panel and paste it into Terminal once. Later AGY runs publish quota automatically.",
-            accountIdentityStatus: .notExposedByConnector
+                errorMessage: Self.setupMessage,
+                accountIdentityStatus: .notExposedByConnector
             )
         }
 
@@ -733,7 +738,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
             return failureReport(
                 account: account,
                 now: now,
-                message: "Antigravity bridge data had an invalid observation time."
+                message: Self.futureReadingMessage
             )
         }
 
@@ -755,8 +760,8 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
                 generatedAt: snapshot.observedAt,
                 limits: [],
                 status: .unknown,
-                errorMessage: "The Antigravity bridge is active, but AGY did not report active quota buckets.",
-            accountIdentityStatus: .notExposedByConnector
+                errorMessage: Self.missingLimitsMessage,
+                accountIdentityStatus: .notExposedByConnector
             )
         }
 

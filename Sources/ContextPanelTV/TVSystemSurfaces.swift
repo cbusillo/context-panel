@@ -104,10 +104,10 @@ actor TVSystemSurfaceCoordinator {
                 Self.logger.error(
                     "Top Shelf save failed (\(error.domain, privacy: .public) \(error.code, privacy: .public))"
                 )
-                notices.append("Top Shelf could not save its latest provider runway.")
+                notices.append("Couldn't update Top Shelf.")
             }
         } else {
-            notices.append("Top Shelf shared storage is unavailable on this Apple TV.")
+            notices.append("Couldn't update Top Shelf.")
         }
 
         return TVSystemSurfaceUpdate(noticeMessage: notices.first)
@@ -256,7 +256,7 @@ final class ContextPanelTVAppDelegate: NSObject, UIApplicationDelegate {
                 defaults.removeObject(forKey: TVPreferenceKeys.cloudKitSubscriptionError)
             } else {
                 defaults.set(
-                    outcome.errorMessage ?? "CloudKit background updates could not be registered.",
+                    outcome.errorMessage ?? "Couldn't turn on automatic updates.",
                     forKey: TVPreferenceKeys.cloudKitSubscriptionError
                 )
             }

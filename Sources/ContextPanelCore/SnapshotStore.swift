@@ -510,7 +510,45 @@ public extension StoredProviderReport {
             let name = ConnectorRedactor.safeErrorDescription(accountName, preservingTypedEmail: true)
             return AccountTerms.codexSignInInstructions(account: name.isEmpty ? "this account" : name)
         }
-        return errorMessage
+        guard let errorMessage else { return nil }
+        // Keep the original diagnosis for logs, CLI output, and already-saved reports.
+        return switch (provider, errorMessage) {
+        case (.openAI, CodexSessionQuotaConnector.noReadingMessage):
+            "No usage yet for this account."
+        case (.openAI, CodexSessionQuotaConnector.oldReadingMessage):
+            "Showing the last reading. Use Codex on this account to get a new one."
+        case (.openAI, CodexSessionQuotaConnector.sharedFolderMessage):
+            "More than one account uses this folder. Choose the sessions folder for just this account."
+        case (.openAI, CodexSessionQuotaConnector.unreadableFolderMessage):
+            "Couldn't open this sessions folder. Choose it again in Settings."
+        case (.google, GoogleAntigravityQuotaConnector.unreadableMessage):
+            "Couldn't read the latest usage from Antigravity."
+        case (.google, GoogleAntigravityQuotaConnector.setupMessage):
+            "To see Antigravity usage, click Copy Setup in Settings and paste the command into Terminal."
+        case (.google, GoogleAntigravityQuotaConnector.futureReadingMessage):
+            "Antigravity sent a reading dated in the future. Check your Mac's clock."
+        case (.google, GoogleAntigravityQuotaConnector.missingLimitsMessage):
+            "Antigravity didn't send any limits."
+        default:
+            errorMessage
+        }
+    }
+
+    var updateDetail: String? {
+        let providerName = provider.displayName
+        let target = accountName == providerName ? providerName : "\(accountName) (\(providerName))"
+        switch status {
+        case .stale, .unknown, .failure:
+            if let message = userFacingErrorMessage, !message.isEmpty {
+                return "\(target): \(message)"
+            }
+            if status == .stale { return "\(target) is still showing an older reading." }
+            return status == .failure
+                ? "Couldn't update \(target). Check this account in Settings."
+                : "\(target) didn't send a complete update."
+        case .healthy, .close, .limited, .loading:
+            return nil
+        }
     }
 }
 
@@ -622,48 +660,23 @@ public struct RefreshAttentionSummary: Codable, Equatable, Sendable {
 
     public var refreshNeededTitle: String {
         if let singleProvider {
-            return "\(singleProvider.displayName) refresh needed"
+            return "Waiting for \(singleProvider.displayName)"
         }
-        if providers.count > 1 {
-            return "Provider refresh needed"
-        }
-        return "Refresh needed"
+        return "Waiting for an update"
     }
 
     public var refreshNeededDetail: String {
-        if let report = reports.first {
-            let target = "\(report.provider.displayName) · \(report.accountName)"
-            switch report.status {
-            case .stale:
-                return "\(target) returned stale data. Refresh now, then check that provider if it persists."
-            case .unknown:
-                if let errorMessage = report.userFacingErrorMessage,
-                   !errorMessage.isEmpty {
-                    return "\(target) needs attention: \(errorMessage)"
-                }
-                return "\(target) did not return a complete refresh report. Refresh now, then check that provider if it persists."
-            case .failure:
-                if let errorMessage = report.userFacingErrorMessage,
-                   !errorMessage.isEmpty {
-                    return "\(target) needs attention: \(errorMessage)"
-                }
-                return "\(target) needs attention. Reconnect this account, then refresh."
-            case .healthy, .close, .limited, .loading:
-                break
-            }
+        if let detail = reports.first?.updateDetail {
+            return detail
         }
 
         if let limit = expiredResetLimits.first {
-            let target = "\(limit.provider.displayName) · \(limit.accountName)"
-            let window = limit.windowLabel ?? limit.label
-            return "\(target) still reports an expired \(window) reset window. Refresh now, then check that provider if it persists."
+            let provider = limit.provider.displayName
+            let account = limit.accountName == provider ? provider : "\(limit.accountName) (\(provider))"
+            return "Waiting for \(account)'s first reading after its reset."
         }
 
-        if isSnapshotAgeStale {
-            return "The latest data is old. Refresh Context Panel to update provider data."
-        }
-
-        return "Refresh Context Panel to update provider data."
+        return isSnapshotAgeStale ? "Showing the last reading." : "Waiting for an update."
     }
 }
 

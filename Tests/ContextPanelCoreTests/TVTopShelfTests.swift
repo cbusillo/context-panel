@@ -492,12 +492,12 @@ import Testing
 @Test func tvTopShelfDocumentKeepsStaleAndMissingStatesExplicit() throws {
     let now = Date(timeIntervalSince1970: 1_750_000_000)
     let fresh = TVTopShelfDocument(snapshot: makeTopShelfSnapshot(now: now), mode: .countsOnly, now: now)
-    #expect(fresh.collectionTitle(at: now) == "Provider attention")
+    #expect(fresh.collectionTitle(at: now) == "Accounts to check")
     #expect(!fresh.isStale(at: now))
 
     let later = now.addingTimeInterval(SnapshotFreshness.companionProviderMaximumAge + 1)
     #expect(fresh.isStale(at: later))
-    #expect(fresh.collectionTitle(at: later) == "Saved provider runway")
+    #expect(fresh.collectionTitle(at: later) == "Showing saved usage")
     #expect(fresh.freshnessText(at: later).hasPrefix("Saved"))
     #expect(
         TVSnapshotFreshnessPolicy.expirationDate(generatedAt: now)

@@ -101,7 +101,6 @@ import Testing
     )
 
     #expect(!report.requiresCredentialReconnect)
-    #expect(report.userFacingErrorMessage == report.errorMessage)
 }
 
 @Test func reconnectFailuresAreNotCoveredByDifferentAccountsWithSharedConfiguredID() throws {
@@ -2695,9 +2694,9 @@ import Testing
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: resetAt.addingTimeInterval(10)))
 
     #expect(summary.singleProvider == .google)
-    #expect(summary.refreshNeededTitle == "Google refresh needed")
-    #expect(summary.refreshNeededDetail.contains("Google · Antigravity"))
-    #expect(summary.refreshNeededDetail.contains("expired"))
+    #expect(summary.refreshNeededTitle == "Waiting for Google")
+    #expect(summary.refreshNeededDetail.contains("Antigravity (Google)"))
+    #expect(summary.refreshNeededDetail.contains("after its reset"))
 }
 
 @Test func refreshAttentionSummaryUsesGoogleAntigravityBridgeReadGuidance() throws {
@@ -2719,9 +2718,9 @@ import Testing
 
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: savedAt.addingTimeInterval(10)))
 
-    #expect(summary.refreshNeededTitle == "Google refresh needed")
-    #expect(summary.refreshNeededDetail.contains("Google · Antigravity needs attention:"))
-    #expect(summary.refreshNeededDetail.contains(message))
+    #expect(summary.refreshNeededTitle == "Waiting for Google")
+    #expect(summary.refreshNeededDetail.contains("Antigravity (Google):"))
+    #expect(summary.refreshNeededDetail.contains("Couldn't read the latest usage from Antigravity."))
     #expect(summary.refreshNeededDetail.contains("Reconnect") == false)
 }
 
@@ -2744,8 +2743,8 @@ import Testing
 
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: savedAt.addingTimeInterval(10)))
 
-    #expect(summary.refreshNeededTitle == "Google refresh needed")
-    #expect(summary.refreshNeededDetail.contains(message))
+    #expect(summary.refreshNeededTitle == "Waiting for Google")
+    #expect(summary.refreshNeededDetail.contains("Copy Setup in Settings"))
     #expect(summary.refreshNeededDetail.contains("Reconnect") == false)
 }
 
@@ -2767,10 +2766,10 @@ import Testing
 
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: savedAt.addingTimeInterval(10)))
 
-    #expect(summary.refreshNeededDetail == "OpenAI · OpenAI needs attention: Every Code auth expired.")
+    #expect(summary.refreshNeededDetail == "OpenAI: Every Code auth expired.")
 }
 
-@Test func refreshAttentionSummaryUsesReconnectFallbackWhenFailureHasNoMessage() throws {
+@Test func refreshAttentionSummaryPointsToSettingsWhenFailureHasNoMessage() throws {
     let savedAt = Date(timeIntervalSince1970: 1_000)
     let stored = StoredUsageSnapshot(
         savedAt: savedAt,
@@ -2788,7 +2787,7 @@ import Testing
 
     let summary = try #require(policy.refreshAttentionSummary(for: stored, now: savedAt.addingTimeInterval(10)))
 
-    #expect(summary.refreshNeededDetail == "OpenAI · OpenAI needs attention. Reconnect this account, then refresh.")
+    #expect(summary.refreshNeededDetail == "Couldn't update OpenAI. Check this account in Settings.")
 }
 
 @Test func refreshAttentionSummaryOmitsSuppressedExpiredResetProvider() throws {
