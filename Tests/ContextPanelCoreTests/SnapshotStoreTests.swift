@@ -3834,3 +3834,12 @@ func missingOptionalInventoryKeepsLastObservedDatesAndExpiresThem(provider: Prov
         #expect(store.loadCurrent().snapshot?.snapshot.limits.first?.used == 30)
     }
 }
+
+// Breaks if an expired Codex sign-in names its account twice in the update line.
+@Test func expiredCodexSignInUpdateDetailNamesTheAccountOnce() throws {
+    let report = StoredProviderReport(provider: .openAI, accountID: "work", accountName: "Work",
+        generatedAt: Date(timeIntervalSince1970: 1_800_000_000), status: .failure,
+        accessState: ProviderAccessState(kind: .signInExpired), errorMessage: nil)
+    let detail = try #require(report.updateDetail)
+    #expect(detail.components(separatedBy: "Work").count - 1 == 1)
+}
