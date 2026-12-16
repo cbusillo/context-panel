@@ -24,12 +24,26 @@ private let identityTestKey = ProviderAccountIdentityKey(keyID: UUID(), secret: 
 }
 
 @Test func identityParserRejectsEmailsInvalidNamespacesAndMalformedProfiles() {
-    #expect(ProviderAccountIdentityMaterial(provider: .google, kind: .googleSubject, identifier: "person@example.invalid") == nil)
+    #expect(ProviderAccountIdentityMaterial(provider: .openAI, kind: .chatGPTAccountID, identifier: "person@example.invalid") == nil)
+    #expect(ProviderAccountIdentityMaterial(provider: .google, kind: .googleAccountEmail, identifier: "no-at-sign") == nil)
+    #expect(ProviderAccountIdentityMaterial.googleAccount(email: "two@at@example.invalid") == nil)
+    #expect(ProviderAccountIdentityMaterial.googleAccount(email: "@example.invalid") == nil)
     #expect(ProviderAccountIdentityMaterial(provider: .google, kind: .claudeAccountUUID, identifier: "account") == nil)
     #expect(ProviderAccountIdentityKey(keyID: UUID(), secret: Data(repeating: 0, count: 31)) == nil)
     #expect(ClaudeOAuthAccountIdentityParser.material(from: Data(#"{"account":{"email":"person@example.invalid"}}"#.utf8)) == nil)
     #expect(ClaudeOAuthAccountIdentityParser.material(from: Data(#"{"account":{"uuid":"invalid"}}"#.utf8)) == nil)
     #expect(!SharedProviderAccountIdentity.isSharedAccountID("cp-account-v1:openai:not-a-uuid:invalid"))
+}
+
+// Breaks if the same Google account seen with different case or spacing gets two identities.
+@Test func googleAccountEmailIdentityIgnoresCaseAndSpacingAndStaysOutOfThePayload() throws {
+    let a = try #require(ProviderAccountIdentityMaterial.googleAccount(email: "Person@Example.invalid"))
+    let b = try #require(ProviderAccountIdentityMaterial.googleAccount(email: " person@example.invalid\n"))
+    let other = try #require(ProviderAccountIdentityMaterial.googleAccount(email: "someone@example.invalid"))
+    #expect(identityTestKey.identity(for: a) == identityTestKey.identity(for: b))
+    #expect(identityTestKey.identity(for: a) != identityTestKey.identity(for: other))
+    let encoded = String(decoding: try JSONEncoder().encode(identityTestKey.identity(for: a)), as: UTF8.self)
+    #expect(!encoded.lowercased().contains("person"))
 }
 
 @Test func claudeAuthenticatedProfileUsesAccountUUIDAndOrganizationScopeOnly() throws {

@@ -567,7 +567,9 @@ public enum AccountConnectorFactory {
                         accountID: account.id,
                         accountName: account.displayName
                     )],
-                    snapshotLoader: snapshotLoader
+                    snapshotLoader: snapshotLoader,
+                    identityResolver: identityResolver,
+                    accountStore: identityResolver == nil ? nil : .standard()
                 )
             case .claudeOAuthUsage:
                 let effectiveCredentialStore: any ProviderCredentialStoring = credentialStore ?? ProviderCredentialStore()

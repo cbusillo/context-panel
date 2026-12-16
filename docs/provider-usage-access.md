@@ -363,9 +363,20 @@ Running the command twice produces the same configuration. Setup resolves AGY's
 executable to an absolute path and targets the signed helper in the running
 installed app bundle. The supported runtime is `/Applications/Context Panel.app`.
 Existing sessions must restart to load it.
-The command removes `statusLine` from `~/.gemini/antigravity-cli/settings.json`
-only if it invokes `ContextPanelRefreshAgent --ingest-antigravity-status-line`;
-other status lines and every other setting stay in place.
+The command also sets `statusLine` in `~/.gemini/antigravity-cli/settings.json`
+to the refresh agent's `--ingest-antigravity-account`, with `stack_with_default`
+so AGY's own status line still shows. It does so only when there is no status
+line or when the existing one is Context Panel's (this flag or the retired
+`--ingest-antigravity-status-line`); a status line of your own stays, and Google
+then stays on its own Mac. Removal deletes only Context Panel's status line.
+Every other setting stays in place.
+
+The status line runs only in interactive AGY sessions. Its payload carries the
+signed-in `email`; the helper reads only that field, prints nothing, and keeps
+the lowercased email in the app-owned Keychain, rewritten at most hourly or
+when the account changes. The connector shares Google under that account's
+keyed identity while the reading is under a week old
+([shared account identity](shared-account-identity.md)).
 Context Panel never edits AGY configuration itself.
 
 1. AGY's Stop hook runs `agy -p "/usage" --output-format json` with a bounded
