@@ -213,10 +213,10 @@ class DecideTests(unittest.TestCase):
         commit(self.root, {"docs/a.md": "a\n", "Sources/ContextPanelCore/A.swift": "a\n"}, "base")
         self.base = git(self.root, "rev-parse", "HEAD")
 
-    def decide(self, event, ref="refs/heads/main", *, pr_base="", before=""):
+    def decide(self, event, ref="refs/heads/main", *, pr_base="", before="", head_ref=""):
         with mock.patch.dict(os.environ, fixture_environment(), clear=True):
             return module.decide(
-                event, ref, pr_base=pr_base, before=before, default_branch="main", cwd=self.root
+                event, ref, pr_base=pr_base, before=before, default_branch="main", head_ref=head_ref, cwd=self.root
             )
 
     def push_to_main(self, files):
@@ -318,6 +318,15 @@ class DecideTests(unittest.TestCase):
         scope = self.decide("push", "refs/heads/launchplane/train/batch", before="0" * 40)
         self.assertTrue(scope.references)
         self.assertFalse(scope.simulator_references)
+
+    # Breaks if the train's own pull request must re-record images and restate them (#1260 was held for it).
+    def test_a_train_pull_request_with_reference_images_skips_the_simulator_job_and_statement(self):
+        commit(self.root, {"Tests/SharedViewReferences/ipados.app/stress.png": "image\n"}, "re-record")
+        for head_ref, expected in (("launchplane/train/batch", False), ("work/re-record", True)):
+            with self.subTest(head_ref=head_ref):
+                scope = self.decide("pull_request", "refs/pull/1/merge", pr_base=self.base, head_ref=head_ref)
+                self.assertEqual(scope.reference_images, expected)
+                self.assertEqual(scope.simulator_references, expected)
 
     def test_main_pushes_and_manual_runs_keep_the_simulator_reference_job(self):
         commit(self.root, {"Sources/ContextPanelCore/A.swift": "changed\n"}, "product")
