@@ -691,7 +691,9 @@ public struct GoogleAntigravityAccountStore: Sendable {
 
     @discardableResult
     public func record(email: String, now: Date) -> Bool {
-        guard let email = ProviderAccountIdentityMaterial.normalizedGoogleEmail(email) else { return false }
+        // Only an email that makes valid identity material replaces the saved account.
+        guard let email = ProviderAccountIdentityMaterial.normalizedGoogleEmail(email),
+              ProviderAccountIdentityMaterial.googleAccount(email: email) != nil else { return false }
         if let saved = load(), saved.email == email, saved.observedAt <= now,
            now.timeIntervalSince(saved.observedAt) < Self.rewriteInterval { return false }
         let encoder = JSONEncoder()

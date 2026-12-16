@@ -5,7 +5,9 @@ public enum ProviderAccountIdentifierKind: String, Codable, Sendable {
     case chatGPTAccountID = "chatgpt_account_id"
     case claudeAccountUUID = "account.uuid"
     /// The signed-in email Antigravity reports; Antigravity exposes no stable account ID (#1269).
-    case googleAccountEmail = "antigravity.email"
+    /// The raw value predates the email decision. It stays because builds before #1269 accept only it
+    /// for Google; it is a label inside a keyed digest and is never shown.
+    case googleAccountEmail = "oidc.iss+sub"
 }
 
 /// Raw provider identifiers are input material, never a snapshot payload.
@@ -37,7 +39,8 @@ public struct ProviderAccountIdentityMaterial: Sendable, CustomStringConvertible
     static func normalizedGoogleEmail(_ email: String) -> String? {
         let value = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let parts = value.split(separator: "@", omittingEmptySubsequences: false)
-        guard value.utf8.count <= 254, parts.count == 2, !parts[0].isEmpty, parts[1].contains(".") else { return nil }
+        guard value.utf8.count <= 254, parts.count == 2, !parts[0].isEmpty, parts[1].contains("."),
+              !value.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
         return value
     }
 

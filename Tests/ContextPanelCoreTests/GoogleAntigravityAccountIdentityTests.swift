@@ -90,6 +90,8 @@ private func connector(_ store: GoogleAntigravityAccountStore?, resolves: Bool =
     GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "other@example.invalid"), store: store, now: accountNow.addingTimeInterval(4_000))
     #expect(keychain.saves == 3)
     #expect(!GoogleAntigravityAccountBridge.ingest(data: statusLine(email: nil), store: store, now: accountNow))
+    // An email that can't be identity material never replaces the saved account.
+    #expect(!GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "person name@example.invalid"), store: store, now: accountNow.addingTimeInterval(9_000)))
     #expect(!GoogleAntigravityAccountBridge.ingest(data: Data("not json".utf8), store: store, now: accountNow))
     #expect(keychain.saves == 3)
 }
