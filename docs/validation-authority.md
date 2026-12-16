@@ -118,8 +118,12 @@ request until the section is there; after editing the body, re-run that job.
 The simulator job launches the real Release app on each simulator, so an app
 that crashes at launch fails it:
 
-- iPhone, iPad and Vision Pro: the UI test launches Context Panel and waits for
-  it to reach the foreground. The cell image itself is drawn in the test runner.
+- iPhone and iPad: the UI test launches Context Panel and waits for it to reach
+  the foreground. The cell image itself is drawn in the test runner.
+- Vision Pro: XCUITest's launch hangs at random on hosted simulators, so the job
+  starts the app with `simctl launch` and fails if it is not still running 15
+  seconds later. It does not check the foreground. The cell image is drawn in
+  the test runner.
 - Watch and Apple TV: the job launches the app with the gallery arguments and
   takes the image from the app's own screen.
 

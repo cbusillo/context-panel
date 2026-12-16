@@ -208,7 +208,8 @@ jobs:
           if [[ "$platform" == ios || "$platform" == visionos ]]; then
             scheme=ContextPanelCompanionSharedViewCaptureUITests
             action=build-for-testing
-            # The UI test launches the app with its CloudKit simulator entitlements.
+            # The app runs with its CloudKit simulator entitlements: launched by the UI test
+            # on iOS, and by the capture script's simctl check on visionOS.
             signing_allowed=YES
           else
             action=build
