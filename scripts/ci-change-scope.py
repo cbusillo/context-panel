@@ -190,22 +190,25 @@ def decide(
     before: str,
     default_branch: str,
     head: str = "HEAD",
+    head_ref: str = "",
     cwd: Path | None = None,
 ) -> Scope:
     merge_path = event == "pull_request" or (
         event == "push" and ref.startswith(f"refs/heads/{TRAIN_BRANCH_PREFIX}")
     )
+    # The train validates its candidate through its own pull request too.
+    train_pull_request = event == "pull_request" and head_ref.startswith(TRAIN_BRANCH_PREFIX)
     base = select_base(event, ref, pr_base=pr_base, before=before, default_branch=default_branch)
     if base is None:
         reason = f"no base to compare for {event} on {ref or 'an unknown ref'}"
         return Scope(True, reason, references=True, merge_path=merge_path)
     scope = classify(changed_paths(base, head, cwd=cwd))
-    # The pull request already ran the simulator job, so a train candidate
-    # carrying its reference images does not run it again.
+    # The pull request already ran the simulator job and carries the image
+    # statement, so a train candidate carrying its reference images does neither again.
     return replace(
         scope,
         merge_path=merge_path,
-        reference_images=scope.reference_images and event == "pull_request",
+        reference_images=scope.reference_images and event == "pull_request" and not train_pull_request,
     )
 
 
@@ -232,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--before", default="", help="previous tip of a pushed branch")
     parser.add_argument("--default-branch", default="main")
     parser.add_argument("--head", default="HEAD", help="head commit (default: HEAD)")
+    parser.add_argument("--head-ref", default="", help="pull request head branch (github.head_ref)")
     parser.add_argument("--pr-number", default="", help="pull request number, to check its reference image statement")
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     args = parser.parse_args(argv)
@@ -243,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         before=args.before,
         default_branch=args.default_branch,
         head=args.head,
+        head_ref=args.head_ref,
     )
     lines = [
         f"product={'true' if scope.product else 'false'}",
