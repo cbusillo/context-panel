@@ -674,9 +674,9 @@ public enum GoogleAntigravityUsageBridge {
 }
 
 /// The Google account Antigravity's status line last reported, kept only in the local Keychain (#1269).
-/// A reading older than a week shares nothing, so a switched account isn't attributed to the old one.
+/// It stays Google's identity until AGY reports another account. Shared identities never expire, because
+/// an account's old local entry is retired once it is shared.
 public struct GoogleAntigravityAccountStore: Sendable {
-    public static let freshness: TimeInterval = 7 * 86_400
     /// The status line runs on every agent state change; the Keychain is written at most hourly per account.
     static let rewriteInterval: TimeInterval = 3_600
     private static let keychainAccountID = "google:antigravity-account"
@@ -704,11 +704,10 @@ public struct GoogleAntigravityAccountStore: Sendable {
         return (try? store.save(data, accountID: Self.keychainAccountID)) != nil
     }
 
-    /// The identity material for a reading from the last week, or nil. With a quota time, the quota must
+    /// The identity material for the last reported account, or nil. With a quota time, the quota must
     /// postdate the account's first sighting, so a switched account never claims the previous one's reading.
     public func material(now: Date, quotaObservedAt: Date? = nil) -> ProviderAccountIdentityMaterial? {
         guard let reading = load(), reading.observedAt <= now.addingTimeInterval(5 * 60),
-              now.timeIntervalSince(reading.observedAt) <= Self.freshness,
               quotaObservedAt.map({ $0 >= reading.since }) ?? true else { return nil }
         return .googleAccount(email: reading.email)
     }

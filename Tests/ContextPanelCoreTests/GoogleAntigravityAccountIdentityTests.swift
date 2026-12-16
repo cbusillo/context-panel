@@ -76,14 +76,13 @@ private func connector(_ store: GoogleAntigravityAccountStore?, resolves: Bool =
     #expect(try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(5_000)).reports.first).sharedAccountIdentity == nil)
 }
 
-// Breaks if a switched or abandoned account keeps sharing after its last reading goes stale.
-@Test func googleStopsSharingAWeekAfterTheLastStatusLineReading() async throws {
+// Breaks if Google stops sharing without a new account, which would retire and hide its own quota.
+@Test func googleKeepsSharingTheLastReportedAccountUntilAnotherAppears() async throws {
     let store = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
     GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "person@example.invalid"), store: store, now: accountNow.addingTimeInterval(-60))
-    let later = accountNow.addingTimeInterval(GoogleAntigravityAccountStore.freshness + 60)
-    let report = try #require(await connector(store).refresh(now: later).reports.first)
-    #expect(report.sharedAccountIdentity == nil)
-    #expect(report.accountIdentityStatus == .providerIdentityUnavailable)
+    let monthLater = accountNow.addingTimeInterval(30 * 86_400)
+    let report = try #require(await connector(store).refresh(now: monthLater).reports.first)
+    #expect(report.accountIdentityStatus == .verified)
     #expect(try #require(await connector(store, resolves: false).refresh(now: accountNow).reports.first).accountIdentityStatus == .resolutionNotEnabled)
 }
 
