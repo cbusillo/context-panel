@@ -3843,3 +3843,12 @@ func missingOptionalInventoryKeepsLastObservedDatesAndExpiresThem(provider: Prov
     let detail = try #require(report.updateDetail)
     #expect(detail.components(separatedBy: "Work").count - 1 == 1)
 }
+
+// Breaks if another failure loses its account label because the message happens to contain the name.
+@Test func otherFailuresKeepTheAccountLabelEvenWhenTheMessageMentionsTheName() throws {
+    let report = StoredProviderReport(provider: .openAI, accountID: "codex", accountName: "Codex",
+        generatedAt: Date(timeIntervalSince1970: 1_800_000_000), status: .failure,
+        accessState: ProviderAccessState(kind: .unknown), errorMessage: "Codex usage endpoint is rate limited.")
+    let detail = try #require(report.updateDetail)
+    #expect(detail.hasPrefix("Codex (OpenAI): "))
+}

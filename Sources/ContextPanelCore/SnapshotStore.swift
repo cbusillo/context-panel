@@ -540,8 +540,8 @@ public extension StoredProviderReport {
         switch status {
         case .stale, .unknown, .failure:
             if let message = userFacingErrorMessage, !message.isEmpty {
-                // Codex sign-in messages already name the account; don't say it twice.
-                if provider == .openAI, message.contains(accountName) { return message }
+                // The expired Codex sign-in message already names the account; don't say it twice.
+                if provider == .openAI, accessState.kind == .signInExpired { return message }
                 return "\(target): \(message)"
             }
             if status == .stale { return "\(target) is still showing an older reading." }
