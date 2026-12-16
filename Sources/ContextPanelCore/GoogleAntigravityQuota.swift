@@ -680,8 +680,7 @@ public struct GoogleAntigravityAccountStore: Sendable {
     /// The status line runs on every agent state change; the Keychain is written at most hourly per account.
     static let rewriteInterval: TimeInterval = 3_600
     private static let keychainAccountID = "google:antigravity-account"
-    /// `since` is when this account was first seen; quota observed before it may belong to the previous account.
-    private struct Reading: Codable { let email: String; let since: Date; let observedAt: Date }
+    private struct Reading: Codable { let email: String; let observedAt: Date }
     private let store: any ProviderCredentialStoring
 
     public init(store: any ProviderCredentialStoring) { self.store = store }
@@ -693,26 +692,19 @@ public struct GoogleAntigravityAccountStore: Sendable {
     @discardableResult
     public func record(email: String, now: Date) -> Bool {
         guard let email = ProviderAccountIdentityMaterial.normalizedGoogleEmail(email) else { return false }
-        let saved = load()
-        if let saved, saved.email == email, saved.observedAt <= now,
+        if let saved = load(), saved.email == email, saved.observedAt <= now,
            now.timeIntervalSince(saved.observedAt) < Self.rewriteInterval { return false }
-        let since = saved.flatMap { $0.email == email && $0.since <= now ? $0.since : nil } ?? now
-        // Full precision: an account switch and a quota reading can fall in the same second.
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
-        guard let data = try? encoder.encode(Reading(email: email, since: since, observedAt: now)) else { return false }
+        guard let data = try? encoder.encode(Reading(email: email, observedAt: now)) else { return false }
         return (try? store.save(data, accountID: Self.keychainAccountID)) != nil
     }
 
-    /// The identity material for the last reported account, or nil. With a quota time, the quota must
-    /// postdate the account's first sighting, so a switched account never claims the previous one's reading.
-    public func material(now: Date, quotaObservedAt: Date? = nil) -> ProviderAccountIdentityMaterial? {
-        guard let reading = load(), reading.observedAt <= now.addingTimeInterval(5 * 60),
-              quotaObservedAt.map({ $0 >= reading.since }) ?? true else { return nil }
-        return .googleAccount(email: reading.email)
+    /// The last reported account from its first sighting on. Quota already on disk when the account
+    /// changes is shown under the new account until its first `/usage`; the Director accepted that.
+    public func material() -> ProviderAccountIdentityMaterial? {
+        load().flatMap { .googleAccount(email: $0.email) }
     }
-
-    public var hasReading: Bool { load() != nil }
 
     private func load() -> Reading? {
         guard let data = try? store.load(accountID: Self.keychainAccountID), data.count <= 4096 else { return nil }
@@ -775,7 +767,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
         let status: ProviderAccountIdentityStatus
     }
 
-    private func identity(account: GoogleAntigravityAccountConfiguration, now: Date, quotaObservedAt: Date?) async -> Identity {
+    private func identity(account: GoogleAntigravityAccountConfiguration) async -> Identity {
         let unverified = ConnectorRedactor.localAccountID(provider: provider, stableID: account.accountID)
         guard let accountStore else {
             return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil, status: .notExposedByConnector)
@@ -783,9 +775,8 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
         guard let identityResolver else {
             return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil, status: .resolutionNotEnabled)
         }
-        guard let material = accountStore.material(now: now, quotaObservedAt: quotaObservedAt) else {
-            return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil,
-                status: accountStore.hasReading ? .providerIdentityUnavailable : .notExposedByConnector)
+        guard let material = accountStore.material() else {
+            return Identity(localAccountID: unverified, legacyAccountID: nil, shared: nil, status: .notExposedByConnector)
         }
         let history = material.localHistoryID(configurationID: account.accountID)
         return Identity(localAccountID: history, legacyAccountID: unverified,
@@ -799,7 +790,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
         } catch {
             var reports: [ProviderConnectorReport] = []
             for account in accounts {
-                let identity = await identity(account: account, now: now, quotaObservedAt: nil)
+                let identity = await identity(account: account)
                 reports.append(failureReport(account: account, now: now, message: Self.unreadableMessage, identity: identity))
             }
             return ConnectorRefreshResult(generatedAt: now, reports: reports)
@@ -807,7 +798,7 @@ public struct GoogleAntigravityQuotaConnector: ProviderConnector {
 
         var reports: [ProviderConnectorReport] = []
         for account in accounts {
-            let identity = await identity(account: account, now: now, quotaObservedAt: snapshot?.observedAt)
+            let identity = await identity(account: account)
             reports.append(report(account: account, snapshot: snapshot, now: now, identity: identity))
         }
         return ConnectorRefreshResult(generatedAt: now, reports: reports)
@@ -1071,7 +1062,7 @@ public enum GoogleAntigravityUsageSetup {
                 }
             }
             return 'Context Panel hook ' + (installing ? 'installed' : 'removed') + '. Restart existing AGY sessions.'
-                + (keptOwnStatusLine ? ' Your own AGY status line was kept, so other devices won\'t show this Google account.' : '')
+                + (keptOwnStatusLine ? ' Kept your own AGY status line. Without Context Panel\'s status line, it can\'t tell which Google account AGY is signed in to.' : '')
                 + (settingsError ? ' AGY settings could not be read, so its status line was left as it is.' : '');
         }
         CONTEXT_PANEL_JSON

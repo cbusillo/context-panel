@@ -375,8 +375,7 @@ The status line runs only in interactive AGY sessions. Its payload carries the
 signed-in `email`; the helper reads only that field, prints nothing, and keeps
 the lowercased email in the app-owned Keychain, rewritten at most hourly or
 when the account changes. The connector shares Google under that account's
-keyed identity until AGY reports another account, and never shares quota
-observed before that account was first seen
+keyed identity until AGY reports another account
 ([shared account identity](shared-account-identity.md)).
 Context Panel never edits AGY configuration itself.
 

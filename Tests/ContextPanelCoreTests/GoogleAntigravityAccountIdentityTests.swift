@@ -53,27 +53,19 @@ private func connector(_ store: GoogleAntigravityAccountStore?, resolves: Bool =
     #expect(local.accountIdentityStatus == .notExposedByConnector)
 }
 
-// Breaks if a newly signed-in account claims the quota the previous account left behind.
-@Test func googleNeverSharesQuotaObservedBeforeTheAccountWasFirstSeen() async throws {
+// Breaks if a switched account keeps reporting under the previous account's history and identity.
+@Test func googleSharesUnderTheNewAccountOnceAGYReportsIt() async throws {
     let store = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
-    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "first@example.invalid"), store: store, now: accountNow.addingTimeInterval(-600))
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "first@example.invalid"), store: store, now: accountNow)
     let first = try #require(await connector(store).refresh(now: accountNow).reports.first)
-    // The quota fixture was observed at accountNow; a switch after that must not inherit it.
     GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: store, now: accountNow.addingTimeInterval(30))
-    let switched = try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(60)).reports.first)
-    let unverified = try #require(await connector(nil).refresh(now: accountNow).reports.first)
+    let second = try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(60)).reports.first)
 
-    #expect(first.accountIdentityStatus == .verified)
-    #expect(switched.sharedAccountIdentity == nil)
-    #expect(switched.accountID == unverified.accountID)
-    // A switch in the same second as the reading still counts: times keep full precision.
-    let sameSecond = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
-    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: sameSecond, now: accountNow.addingTimeInterval(0.2))
-    #expect(sameSecond.material(now: accountNow.addingTimeInterval(1), quotaObservedAt: accountNow) == nil)
-    #expect(sameSecond.material(now: accountNow.addingTimeInterval(1), quotaObservedAt: accountNow.addingTimeInterval(0.4)) != nil)
-    // Seeing the same account again keeps its first sighting, so the earlier quota stays unclaimed.
-    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: store, now: accountNow.addingTimeInterval(5_000))
-    #expect(try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(5_000)).reports.first).sharedAccountIdentity == nil)
+    let material = try #require(ProviderAccountIdentityMaterial.googleAccount(email: "second@example.invalid"))
+    #expect(second.accountID == material.localHistoryID(configurationID: "google-antigravity-default"))
+    #expect(second.accountID != first.accountID)
+    #expect(second.sharedAccountIdentity != first.sharedAccountIdentity)
+    #expect(second.accountIdentityStatus == .verified)
 }
 
 // Breaks if Google stops sharing without a new account, which would retire and hide its own quota.
