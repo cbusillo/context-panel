@@ -42,7 +42,10 @@ import Testing
     #expect(stop.first?["command"] as? String == GoogleAntigravityUsageSetup.hookCommand(applicationBundleURL: bundle, agyExecutable: agy.path))
     let permissions = try FileManager.default.attributesOfItem(atPath: hooks.path)[.posixPermissions] as? Int
     #expect(permissions == 0o600)
-    #expect(!FileManager.default.fileExists(atPath: settings.path))
+    // The status line tells Context Panel which Google account AGY is signed in to (#1269).
+    let ourStatusLine: NSDictionary = ["type": "command", "stack_with_default": true,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)]
+    #expect(try read(settings)["statusLine"] as? NSDictionary == ourStatusLine)
     #expect(try run(setup) == 0)
     #expect(try read(hooks) == installed)
 
@@ -63,9 +66,12 @@ import Testing
     #expect(try run(setup) == 0)
     #expect(try read(hooks)["other"] as? NSDictionary == other as NSDictionary)
     #expect(try read(hooks)[GoogleAntigravityUsageSetup.hookName] as? NSDictionary == entry)
-    #expect(try read(settings) == ["theme": "dark"] as NSDictionary)
+    #expect(try read(settings) == ["theme": "dark", "statusLine": ourStatusLine] as NSDictionary)
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: hooks.path) == managedHooks.path)
     #expect(try FileManager.default.destinationOfSymbolicLink(atPath: settings.path) == managedSettings.path)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(settings) == ["theme": "dark"] as NSDictionary)
+    #expect(try run(setup) == 0)
     let custom: [String: Any] = ["statusLine": ["command": "echo 'ContextPanelRefreshAgent --ingest-antigravity-status-line'"], "theme": "light"]
     try write(custom, to: settings)
     #expect(try run(setup) == 0)
@@ -76,6 +82,36 @@ import Testing
     #expect(try read(settings) == custom as NSDictionary)
     #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
     #expect(try read(hooks) == ["other": other] as NSDictionary)
+
+    // A command that only starts with Context Panel's is the user's own; neither setup nor removal touches it.
+    let composed: [String: Any] = ["statusLine": ["type": "command", "padding": 1,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle) + " ; my-status"]]
+    try write(composed, to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings) == composed as NSDictionary)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(settings) == composed as NSDictionary)
+
+    let prefixed: [String: Any] = ["statusLine": ["type": "command",
+        "command": "my-status;/opt/bin/ContextPanelRefreshAgent --ingest-antigravity-account"]]
+    try write(prefixed, to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings) == prefixed as NSDictionary)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(settings) == prefixed as NSDictionary)
+
+    // Context Panel's own status line keeps the user's extra options when setup runs again.
+    try write(["statusLine": ["type": "command", "padding": 1,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)]], to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings)["statusLine"] as? NSDictionary == ["type": "command", "padding": 1, "stack_with_default": true,
+        "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)] as NSDictionary)
+
+    // An unreadable settings file doesn't stop the Stop hook from being removed.
+    try Data("{broken".utf8).write(to: settings)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(hooks) == ["other": other] as NSDictionary)
+    #expect(try Data(contentsOf: settings) == Data("{broken".utf8))
 
     try Data("{broken".utf8).write(to: hooks)
     #expect(try run(setup) != 0)
