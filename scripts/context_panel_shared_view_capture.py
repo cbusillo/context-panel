@@ -116,6 +116,8 @@ SIMCTL_SHUTDOWN_TIMEOUT = 30
 SIMCTL_DELETE_TIMEOUT = 60
 XCODEBUILD_VISIONOS_CAPTURE_TIMEOUT = 600
 VISIONOS_LAUNCH_SMOKE_SECONDS = 15
+# A slow hosted simulator took 45 seconds to list its processes.
+SIMCTL_PROCESS_LIST_TIMEOUT = 120
 XCRESULT_EXPORT_TIMEOUT = 60
 CAPTURE_SETTLE_SECONDS = 3.0
 MAX_STABILITY_SAMPLE_COUNT = 6
@@ -1921,7 +1923,7 @@ def _visionos_launch_smoke_error(
     listed = _run(
         runner,
         ["xcrun", "simctl", "spawn", simulator_id, "launchctl", "list"],
-        SIMCTL_LAUNCH_TIMEOUT,
+        SIMCTL_PROCESS_LIST_TIMEOUT,
     )
     if listed.returncode != 0 or listed.timed_out:
         return _command_error_code(listed, "visionos-launch-smoke-list")
