@@ -3852,3 +3852,12 @@ func missingOptionalInventoryKeepsLastObservedDatesAndExpiresThem(provider: Prov
     let detail = try #require(report.updateDetail)
     #expect(detail.hasPrefix("Codex (OpenAI): "))
 }
+
+// Breaks if a redacted name in the sign-in message leaves two accounts indistinguishable.
+@Test func expiredCodexSignInKeepsTheAccountLabelWhenTheMessageRedactsTheName() throws {
+    let report = StoredProviderReport(provider: .openAI, accountID: "basic-1", accountName: "Basic 1",
+        generatedAt: Date(timeIntervalSince1970: 1_800_000_000), status: .failure,
+        accessState: ProviderAccessState(kind: .signInExpired), errorMessage: nil)
+    let detail = try #require(report.updateDetail)
+    #expect(detail.contains("Basic 1"))
+}
