@@ -122,6 +122,11 @@ public enum CodexSessionQuotaReader {
 }
 
 public struct CodexSessionQuotaConnector: ProviderConnector {
+    static let noReadingMessage = "No quota observation in the selected account's session directory."
+    static let oldReadingMessage = "Session quota is stale. Run this account in its own harness, then refresh."
+    static let sharedFolderMessage = "This session folder is shared across logins or multiple accounts. Use Select Codex Home or an account-specific sessions folder; shared history cannot identify the login."
+    static let unreadableFolderMessage = "The selected session quota directory cannot be read. Select it again in Settings."
+
     public let provider: Provider = .openAI
     private let account: LocalProviderAccountConfiguration
     private let loader: @Sendable (Date) throws -> CodexSessionQuotaObservation?
@@ -137,7 +142,7 @@ public struct CodexSessionQuotaConnector: ProviderConnector {
         var limits: [UsageLimit] = []
         var status: UsageStatus = .unknown
         var usageCredits: ProviderUsageCreditSummary?
-        var message: String? = "No quota observation in the selected account's session directory."
+        var message: String? = Self.noReadingMessage
         do {
             if let observation = try loader(now) {
                 let stale = now.timeIntervalSince(observation.observedAt) > SnapshotFreshness.appMaximumAge
@@ -150,14 +155,14 @@ public struct CodexSessionQuotaConnector: ProviderConnector {
                 }
                 let current = limits.filter { $0.presentationStatus(at: now, maximumAge: SnapshotFreshness.appMaximumAge) != .stale }
                 status = current.isEmpty ? .stale : UsageSnapshot(generatedAt: now, limits: current).aggregateStatus
-                message = status == .stale ? "Session quota is stale. Run this account in its own harness, then refresh." : nil
+                message = status == .stale ? Self.oldReadingMessage : nil
             }
         } catch CodexSessionQuotaError.sharedDirectory {
             status = .failure
-            message = "This session folder is shared across logins or multiple accounts. Use Select Codex Home or an account-specific sessions folder; shared history cannot identify the login."
+            message = Self.sharedFolderMessage
         } catch {
             status = .failure
-            message = "The selected session quota directory cannot be read. Select it again in Settings."
+            message = Self.unreadableFolderMessage
         }
         return ConnectorRefreshResult(generatedAt: now, reports: [ProviderConnectorReport(
             provider: provider, accountID: accountID, configuredAccountID: account.id,

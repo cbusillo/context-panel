@@ -53,10 +53,10 @@ public struct WatchSyncPresentation: Equatable, Sendable {
             symbol = "checkmark.circle"
             tone = .available
         case .stale:
-            title = "Saved usage is stale"
+            title = "Showing saved usage"
             detail = syncErrorMessage == nil
-                ? "Open Context Panel on your Mac to refresh this watch."
-                : "Showing saved usage because the latest update failed."
+                ? "Open Context Panel on your Mac to update your usage."
+                : "Couldn't get the latest usage from your Mac."
             symbol = "clock.badge.exclamationmark"
             tone = .warning
         case .loading:
@@ -65,13 +65,13 @@ public struct WatchSyncPresentation: Equatable, Sendable {
             symbol = "arrow.clockwise.icloud"
             tone = .neutral
         case .failure:
-            title = "Update unavailable"
-            detail = "The watch could not load the latest usage from your Mac."
+            title = "Couldn't update"
+            detail = "Couldn't load usage from your Mac."
             symbol = "icloud.slash"
             tone = .failure
         case .unknown:
             title = "Waiting for your Mac"
-            detail = "Open Context Panel on your Mac to share usage with this watch."
+            detail = "Open Context Panel on your Mac to share usage here."
             symbol = "icloud.and.arrow.down"
             tone = .neutral
         }

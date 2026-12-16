@@ -185,7 +185,7 @@ public enum ValidationFixtureCatalog {
     private static let cacheVisible = ValidationFixture(
         id: .cacheVisible,
         title: "Cache telemetry",
-        purpose: "Prompt-cache telemetry remains visible beside limit pressure.",
+        purpose: "",
         snapshotState: .ready,
         generatedAge: 40,
         status: .healthy,

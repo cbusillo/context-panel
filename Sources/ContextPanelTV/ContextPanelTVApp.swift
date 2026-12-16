@@ -107,7 +107,7 @@ private struct TVRootView: View {
 
     private var backgroundUpdateNoticeMessage: String? {
         guard !subscriptionErrorMessage.isEmpty || !remoteNotificationErrorMessage.isEmpty else { return nil }
-        return "Automatic updates couldn’t be enabled yet. Context Panel retries when it opens, and Refresh still works now."
+        return "Automatic updates are off for now. You can still refresh here."
     }
 
     var body: some View {
@@ -352,7 +352,7 @@ private struct TVAccountDetailContent: View {
                     }
                     Text(account.bankedResets.map { AccountTerms.bankedCount($0.availableCount, current: account.bankedState == .available) } ?? AccountTerms.bankedResets + " " + AccountTerms.unknown)
                     if (account.unknownExpiryCount ?? 0) > 0 { Text("Some banked reset dates are unknown.").foregroundStyle(.secondary) }
-                } else { Text(accountID == nil ? "Deadlines" : "Account no longer in this snapshot").font(.largeTitle) }
+                } else { Text(accountID == nil ? "Deadlines" : "Account no longer available").font(.largeTitle) }
                 ForEach(overview.deadlines.filter { accountID == nil || $0.accountID == accountID }) { deadline in
                     TVReadOnlyAccountCard {
                         VStack(alignment: .leading, spacing: 8) {
@@ -617,7 +617,7 @@ private final class TVSyncModel {
             guard case let .resolved(userScope) = initialScopeResolution else {
                 if initialScopeResolution == .unavailable {
                     await self.invalidateIdentity(
-                        message: "CloudKit account identity is unavailable."
+                        message: "Couldn't check your iCloud account."
                     )
                 } else {
                     syncNoticeMessage = Self.cloudUnavailableMessage
@@ -631,7 +631,7 @@ private final class TVSyncModel {
             }
             guard await self.activateScope(userScope, now: startedAt) else {
                 await self.invalidateIdentity(
-                    message: "Context Panel could not update its CloudKit account scope."
+                    message: "Couldn't switch to this iCloud account."
                 )
                 return
             }
@@ -664,7 +664,7 @@ private final class TVSyncModel {
                     || (finalScopeResolution.userScope != nil && finalScopeResolution.userScope != userScope)
                 {
                     await self.invalidateIdentity(
-                        message: "CloudKit account changed while refreshing Apple TV usage."
+                        message: "Your iCloud account changed. Waiting for usage from your Mac."
                     )
                 } else {
                     syncNoticeMessage = Self.cloudUnavailableMessage
@@ -813,14 +813,14 @@ private final class TVSyncModel {
             guard case let .resolved(userScope) = scopeResolution else {
                 if scopeResolution == .unavailable {
                     await self.invalidateIdentity(
-                        message: "CloudKit account identity is unavailable."
+                        message: "Couldn't check your iCloud account."
                     )
                 }
                 return
             }
             guard await activateScope(userScope, now: now) else {
                 await self.invalidateIdentity(
-                    message: "Context Panel could not update its CloudKit account scope."
+                    message: "Couldn't switch to this iCloud account."
                 )
                 return
             }
@@ -847,7 +847,7 @@ private final class TVSyncModel {
         guard !usesPreviewFixture else { return }
         Task { [weak self] in
             guard let self else { return }
-            await invalidateIdentity(message: "CloudKit account changed.")
+            await invalidateIdentity(message: "Your iCloud account changed. Waiting for usage from your Mac.")
             reload()
         }
     }
@@ -880,11 +880,11 @@ private final class TVSyncModel {
     )
 
     private static let cloudUnavailableMessage =
-        "Mac updates are unavailable. Showing saved runway; open Context Panel on your Mac if this persists."
+        "Couldn't get the latest usage from your Mac. Showing saved usage."
     private static let offlineCacheUnavailableMessage =
-        "Runway loaded, but it could not be saved for offline use."
+        "Couldn't save these readings for offline use."
     private static let syncReceiptUnavailableMessage =
-        "Runway saved for offline use, but its sync time could not be recorded."
+        "Usage is saved. The last update time may be wrong."
 
     private func activateScope(
         _ userScope: CompanionCloudKitUserScope,
@@ -1201,7 +1201,7 @@ private struct TVProviderOverviewCard: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Text(lane.kind == .accountStatus ? "No fresh capacity" : "Unknown")
+                Text(lane.kind == .accountStatus ? "No recent reading" : "Unknown")
                     .font(.system(size: 56, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
             }
@@ -1348,7 +1348,7 @@ struct TVProviderDetailView: View {
 
                 if let primaryLane = section.detailPrimaryLane {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Primary runway")
+                        Text("Main limit")
                             .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
 
@@ -1377,7 +1377,7 @@ struct TVProviderDetailView: View {
 
                 if !primaryMetrics.isEmpty {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Account runway")
+                        Text("Usage by account")
                             .font(.title2.weight(.bold))
                             .accessibilityAddTraits(.isHeader)
 
@@ -1516,7 +1516,7 @@ private struct TVProviderPrimaryCard: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text(lane.kind == .accountStatus ? "No fresh capacity" : "Unknown")
+                    Text(lane.kind == .accountStatus ? "No recent reading" : "Unknown")
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -1618,7 +1618,7 @@ private struct TVProviderLaneRow: View {
                     Text("\(remainingPercentText) left")
                         .font(.title2.bold().monospacedDigit())
                 } else {
-                    Text(lane.kind == .accountStatus ? "No fresh capacity" : "Unknown")
+                    Text(lane.kind == .accountStatus ? "No recent reading" : "Unknown")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }

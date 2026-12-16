@@ -549,7 +549,7 @@ private extension SettingsPane {
                     }
                 }
             }
-            Text("OpenAI doesn't report when granted usage credits expire. Enter the day once; Context Panel shows it as entered, counts credits left at that day as expiring unused, and uses a provider's own date instead if one appears.")
+            Text("OpenAI doesn't say when these credits expire. Enter the date if you know it.")
                 .font(.caption).foregroundStyle(CPTheme.secondaryText)
         } }
     }
@@ -614,21 +614,35 @@ struct SettingsPane: View {
                             .buttonStyle(.bordered)
                             .fixedSize()
                         }
-                        HStack(spacing: 20) {
-                            Toggle(AccountTerms.showInWidgets, isOn: Binding(
-                                get: { account.showInWidgets ?? account.isEnabled },
-                                set: { model.setWidgetAccountVisibility(account.id, isVisible: $0); appModel.loadSnapshot(reloadWidgetTimelines: false) }
-                            ))
-                            .toggleStyle(.checkbox)
-                            .fixedSize()
-                            Picker(AccountTerms.forAgents, selection: Binding(
-                                get: { account.agentUse ?? .normal },
-                                set: { model.setAgentUse(account.id, $0, reports: appModel.storedSnapshot?.reports ?? []); appModel.loadSnapshot(reloadWidgetTimelines: false) }
-                            )) {
-                                ForEach(AgentUse.allCases, id: \.self) { Text(AccountTerms.agentUse($0)).tag($0) }
+                        Text("Removes it from all your devices.")
+                            .font(.caption)
+                            .foregroundStyle(CPTheme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        HStack(alignment: .top, spacing: 20) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Toggle(AccountTerms.showInWidgets, isOn: Binding(
+                                    get: { account.showInWidgets ?? account.isEnabled },
+                                    set: { model.setWidgetAccountVisibility(account.id, isVisible: $0); appModel.loadSnapshot(reloadWidgetTimelines: false) }
+                                ))
+                                .toggleStyle(.checkbox)
+                                .fixedSize()
+                                Text("Hiding an account only affects widgets.")
+                                    .font(.caption)
+                                    .foregroundStyle(CPTheme.secondaryText)
                             }
-                            .pickerStyle(.segmented)
-                            .fixedSize()
+                            VStack(alignment: .leading, spacing: 3) {
+                                Picker(AccountTerms.forAgents, selection: Binding(
+                                    get: { account.agentUse ?? .normal },
+                                    set: { model.setAgentUse(account.id, $0, reports: appModel.storedSnapshot?.reports ?? []); appModel.loadSnapshot(reloadWidgetTimelines: false) }
+                                )) {
+                                    ForEach(AgentUse.allCases, id: \.self) { Text(AccountTerms.agentUse($0)).tag($0) }
+                                }
+                                .pickerStyle(.segmented)
+                                .fixedSize()
+                                Text("Last saves some usage for your own apps.")
+                                    .font(.caption)
+                                    .foregroundStyle(CPTheme.secondaryText)
+                            }
                             Spacer(minLength: 0)
                         }
                         if let notice = model.agentUseNotice, notice.accountID == account.id {
@@ -722,7 +736,8 @@ struct SettingsPane: View {
                             }
                         }
                         if account.connectorKind == .codexRateLimits {
-                            if let warning = model.codexSourceWarning(for: account) {
+                            let sourceWarning = model.codexSourceWarning(for: account, snapshot: appModel.storedSnapshot)
+                            if let warning = sourceWarning {
                                 Text(warning).font(.caption).foregroundStyle(CPTheme.statusColor(.stale))
                             }
                             DisclosureGroup(AccountTerms.advanced) {
@@ -737,11 +752,11 @@ struct SettingsPane: View {
                                 }
                             }
                             if account.codexQuotaPath != nil {
-                                Text("Session quota · " + ConnectorRedactor.redactedPath(account.codexQuotaPath ?? ""))
+                                Text("Sessions folder · " + ConnectorRedactor.redactedPath(account.codexQuotaPath ?? ""))
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
-                                Text("Use a folder belonging only to this account. Shared or switched-login history cannot identify whose quota was recorded.")
+                                Text("Choose a sessions folder that only this account uses.")
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
-                                Text("For shared session history or automatic banked resets, use Select Codex Home.")
+                                Text("Choose “Use auth file” for shared sessions or to see banked resets.")
                                     .font(.caption).foregroundStyle(CPTheme.secondaryText)
                             } else {
                             HStack {
@@ -757,7 +772,7 @@ struct SettingsPane: View {
                                 }
                                 .disabled((authPathDrafts[account.id] ?? account.authPath ?? "") == (account.authPath ?? ""))
                             }
-                            Text("Applying a different path disconnects the imported login. Select File to authorize the new source.")
+                            Text("Changing the path disconnects this sign-in. Use Select auth file to give Context Panel access to the new file.")
                                 .font(.caption).foregroundStyle(CPTheme.secondaryText)
                             }
                             ForEach(Array(Set((appModel.storedSnapshot?.reports ?? [])
@@ -767,10 +782,12 @@ struct SettingsPane: View {
                                 .onSubmit { commitName(.alias(account.id, id)) }
                                 .textFieldStyle(.roundedBorder)
                             }
-                        Text(model.detailText(for: account))
-                            .font(.system(size: 11))
-                            .foregroundStyle(CPTheme.secondaryText)
-                            .lineLimit(2)
+                        if sourceWarning == nil {
+                            Text(model.detailText(for: account))
+                                .font(.system(size: 11))
+                                .foregroundStyle(CPTheme.secondaryText)
+                                .lineLimit(2)
+                        }
                         if let promptCacheText = model.promptCacheUsageDetailText(for: account) {
                             HStack(spacing: 8) {
                                 Text(promptCacheText)
@@ -779,7 +796,7 @@ struct SettingsPane: View {
                                     .lineLimit(2)
                                 Spacer(minLength: 8)
                                 if model.hasSavedPromptCacheUsageAuthorization(account) {
-                                    Text("Usage saved")
+                                    Text("Cache stats on")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(CPTheme.statusColor(.healthy))
                                     Button("Change") { authorizePromptCacheUsage(for: account) }
@@ -810,7 +827,7 @@ struct SettingsPane: View {
                 }
                 ForEach(model.retiredSettingsAccounts) { account in
                     HStack {
-                        Text("\(account.presentedName(reports: appModel.storedSnapshot?.reports ?? [])) · retired source, off")
+                        Text("\(account.presentedName(reports: appModel.storedSnapshot?.reports ?? [])) · No longer supported")
                             .font(.caption).foregroundStyle(CPTheme.secondaryText)
                         Spacer()
                         Button(AccountTerms.removeAccount, role: .destructive) {
@@ -820,11 +837,6 @@ struct SettingsPane: View {
                     }
                 }
                 Button(AccountTerms.addAccount) { showsAddAccount = true }.buttonStyle(.borderedProminent)
-                Text("Hidden accounts still update and warn. Use last keeps a cushion for your own apps while spending the rest before reset. Remove account removes this lane on all Macs and companions after sync, keeping credentials and home folders.")
-                    .font(.caption)
-                    .foregroundStyle(CPTheme.secondaryText)
-                Text("A replacement OpenAI or Claude entry needs its own source selection or sign-in.")
-                    .font(.caption).foregroundStyle(CPTheme.secondaryText)
             }
             .disabled(model.isRemovingAccount)
             usageCreditExpirySection
@@ -1061,7 +1073,10 @@ struct SettingsPane: View {
     private var removalConfirmation: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(AccountTerms.removeAccountEverywhereTitle).font(.headline)
-            Text(AccountTerms.removalExplanation).fixedSize(horizontal: false, vertical: true)
+            let account = (model.settingsAccounts + model.retiredSettingsAccounts).first { $0.id == pendingRemovalID }
+            let name = account?.presentedName(reports: appModel.storedSnapshot?.reports ?? []) ?? "this account"
+            Text("Removes \(name) from Context Panel on all your devices. Your files and sign-ins stay on this Mac.")
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(AccountTerms.cancel) { pendingRemovalID = nil }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -1323,12 +1338,10 @@ struct MacValidationGalleryPreview: View {
             case .reconnect:
                 ReconnectDashboardLayout(
                     appModel: model,
-                    accountsTitle: "Next Step",
+                    accountsTitle: nil,
                     onRefresh: {}
                 ) {
-                    Text(model.emptyAttentionActionText)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(CPTheme.secondaryText)
+                    EmptyView()
                 }
             case .diagnostics:
                 MacValidationDiagnosticsPreview(context: context)
@@ -1681,12 +1694,12 @@ final class SettingsPaneModel: NSObject, ObservableObject {
 
     var promptCacheSetupText: String {
         guard let account = promptCacheSetupAccount else {
-            return "Connect an OpenAI CLI account first, then enable cache stats from this panel."
+            return "Cache stats need an active OpenAI account with a usage folder."
         }
         if hasSavedPromptCacheUsageAuthorization(account) {
-            return "Cache stats are enabled for \(account.displayName). Change the usage folder if the widget cannot read cache hit rates."
+            return "Cache stats are on for \(account.displayName)."
         }
-        return "Enable cache stats for \(account.displayName) by selecting its \(account.effectiveCodexClient?.telemetryFolderName ?? "usage") folder. Only token counts are shared with the widget."
+        return "Choose the \(account.effectiveCodexClient?.telemetryFolderName ?? "usage") folder for \(account.displayName) to see its cache stats."
     }
 
     var backgroundRefreshStatusText: String {
@@ -2425,7 +2438,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     func forgetAntigravityBridgeData() {
         do {
             try antigravityBridgeStore?.delete()
-            noticeMessage = "Forgot the saved AGY quota data."
+            noticeMessage = "Cleared saved Antigravity usage."
             errorMessage = nil
         } catch {
             noticeMessage = nil
@@ -2576,15 +2589,15 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             }
             let activeBuckets = snapshot.buckets.filter { !$0.isDisabled }
             if activeBuckets.isEmpty || activeBuckets.allSatisfy({ $0.remainingFraction == nil }) {
-                return SettingsAccountRefreshSummary(text: "Bridge active · quota unavailable", status: .unknown)
+                return SettingsAccountRefreshSummary(text: "Connected · No usage yet", status: .unknown)
             }
             if activeBuckets.contains(where: { bucket in
                 guard let resetsAt = bucket.resetsAt else { return false }
                 return resetsAt > snapshot.observedAt && resetsAt <= Date()
             }) {
-                return SettingsAccountRefreshSummary(text: "Bridge active · reset assumed", status: .healthy)
+                return SettingsAccountRefreshSummary(text: "Connected · Waiting for a reading after reset", status: .healthy)
             }
-            return SettingsAccountRefreshSummary(text: "Bridge active", status: .healthy)
+            return SettingsAccountRefreshSummary(text: "Connected", status: .healthy)
         }
 
         if account.connectorKind == .claudeOAuthUsage,
@@ -2669,11 +2682,11 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard !hasLegacyAuthorization(account) else { return nil }
 
         guard let storedSnapshot else {
-            return SettingsAccountRefreshSummary(text: "No refresh yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No update yet", status: .unknown)
         }
         let reports = storedSnapshot.reports.filter { account.matchesProviderReport($0) }
         guard !reports.isEmpty else {
-            return SettingsAccountRefreshSummary(text: "No refresh report yet", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No update yet", status: .unknown)
         }
 
         let refreshSubject = refreshSubjectText(for: account)
@@ -2684,20 +2697,20 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             )
         }
         if !reports.reconnectBlockingFailures(coveredBy: storedSnapshot.snapshot.limits).isEmpty {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) failed; see Diagnostics", status: .failure)
+            return SettingsAccountRefreshSummary(text: "Couldn't update usage. See Diagnostics.", status: .failure)
         }
         if reports.contains(where: { $0.status == .stale }) {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) stale", status: .stale)
+            return SettingsAccountRefreshSummary(text: "Showing an older reading.", status: .stale)
         }
         if reports.contains(where: { $0.status == .unknown }) {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) unknown", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "Waiting for a reading.", status: .unknown)
         }
 
         let successfulReports = reports.filter { report in
             report.status != .failure && report.status != .stale && report.status != .unknown
         }
         guard !successfulReports.isEmpty else {
-            return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) unavailable", status: .unknown)
+            return SettingsAccountRefreshSummary(text: "No reading available.", status: .unknown)
         }
         let count = successfulReports.count
         let accountText: String
@@ -2706,7 +2719,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         } else {
             accountText = successfulReports.first?.accountName ?? account.displayName
         }
-        return SettingsAccountRefreshSummary(text: "Last \(refreshSubject) healthy: \(accountText)", status: .healthy)
+        return SettingsAccountRefreshSummary(text: "Last update worked for \(accountText).", status: .healthy)
     }
 
     private func refreshSubjectText(for account: LocalProviderAccountConfiguration) -> String {
@@ -2982,7 +2995,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             guard let self, response == .OK, let url = panel.url,
                   let index = accounts.firstIndex(where: { $0.id == account.id }) else { return }
             guard !CodexHomeBinding.isSharedSessionMismatch(account: accounts[index], sessions: url, siblings: accounts) else {
-                errorMessage = "The main Codex sessions folder mixes logins. Use Select Codex Home for this account instead."
+                errorMessage = "More than one account uses this folder. Choose the sessions folder for just this account."
                 return
             }
             let scoped = url.startAccessingSecurityScopedResource()
@@ -2990,7 +3003,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             do {
                 try bookmarkStore.createAndStoreBookmark(for: url, path: url.path)
                 guard bookmarkStore.canResolveBookmark(for: url.path) else {
-                    errorMessage = "Session folder access could not be verified. Select it again."
+                    errorMessage = "Couldn't open this sessions folder. Choose it again."
                     return
                 }
                 accounts[index].codexQuotaPath = url.path
@@ -2998,7 +3011,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
                 errorMessage = nil
                 onVerified()
             } catch {
-                errorMessage = "Session folder access could not be saved. Select it again."
+                errorMessage = "Couldn't save access to this sessions folder. Choose it again."
             }
         }
     }
@@ -3007,7 +3020,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard let usageDirectory = account.promptCacheDirectory else { return }
 
         let panel = NSOpenPanel()
-        panel.message = "Select the \(account.effectiveCodexClient?.telemetryFolderName ?? "usage") folder for \(account.displayName). Recent token counts are read locally; session text is never copied."
+        panel.message = "Choose the \(account.effectiveCodexClient?.telemetryFolderName ?? "usage") folder for \(account.displayName). Context Panel reads token counts and leaves your conversations private."
         panel.prompt = "Select Folder"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -3020,13 +3033,13 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             defer { if hasSecurityScope { url.stopAccessingSecurityScopedResource() } }
             let expectedPath = ContextPanelLocations.normalizedPath(usageDirectory.path)
             guard ContextPanelLocations.promptCacheDirectorySelectionMatches(selected: url, expected: usageDirectory) else {
-                errorMessage = "Select \(ConnectorRedactor.redactedPath(expectedPath)) for \(account.displayName) cache stats."
+                errorMessage = "Choose \(ConnectorRedactor.redactedPath(expectedPath)) to see cache stats for \(account.displayName)."
                 return
             }
             do {
                 try bookmarkStore.createAndStoreBookmark(for: url, path: expectedPath)
                 guard bookmarkStore.canResolveBookmark(for: expectedPath) else {
-                    errorMessage = "Usage access could not be verified for \(account.displayName)."
+                    errorMessage = "Couldn't open the usage folder for \(account.displayName)."
                     missingPromptCacheUsagePaths.insert(expectedPath)
                     authorizedPromptCacheUsagePaths.remove(expectedPath)
                     return
@@ -3042,7 +3055,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         }
     }
 
-    func codexSourceWarning(for account: LocalProviderAccountConfiguration) -> String? {
+    func codexSourceWarning(for account: LocalProviderAccountConfiguration, snapshot: StoredUsageSnapshot?) -> String? {
         guard account.isEnabled, account.connectorKind == .codexRateLimits, account.codexQuotaPath == nil,
               let path = account.effectiveAuthPath else { return nil }
         let expanded = NSString(string: path).expandingTildeInPath
@@ -3050,19 +3063,30 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             || (try? bookmarkStore.withResolvedURL(for: expanded) { url in
                 (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
             }) == true
-        return switch CodexHomeBinding.sourceState(account: account, authFileAvailable: available,
-                                                    hasSavedLogin: hasImportedCredential(for: account)) {
-        case .unavailableUsingSavedLogin: "Source unavailable; using saved login. Change Codex home to reconnect."
-        case .unavailable: "Source unavailable. Connect or change this account’s Codex home."
-        default: nil
+        let sourceState = CodexHomeBinding.sourceState(
+            account: account, authFileAvailable: available, hasSavedLogin: hasImportedCredential(for: account)
+        )
+        if sourceState == .unavailableUsingSavedLogin {
+            return "Can't reach this account's folder. Using its saved sign-in."
         }
+        guard sourceState == .unavailable else { return nil }
+        let accountIDs = Set(snapshot?.reports.filter { account.matchesProviderReport($0) }.map(\.accountID) ?? [])
+        let hasReading = snapshot?.snapshot.limits.contains { limit in
+            limit.provider == account.provider && (
+                limit.configuredAccountID == account.id || (
+                    limit.configuredAccountID == nil && accountIDs.contains(limit.accountID)
+                )
+            )
+        } ?? false
+        return hasReading
+            ? "Can't reach this account's folder. Showing the last reading."
+            : "Can't reach this account's folder."
     }
 
     func detailText(for account: LocalProviderAccountConfiguration) -> String {
         if !account.isEnabled {
             return "Off · \(ConnectorRedactor.redactedPath(account.effectiveAuthPath ?? detailSourceLabel(for: account)))"
         }
-        if let warning = codexSourceWarning(for: account) { return warning }
         let path = account.effectiveAuthPath ?? detailSourceLabel(for: account)
         return "\(setupInstruction(for: account)) · \(ConnectorRedactor.redactedPath(path))"
     }
@@ -3071,8 +3095,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         guard let path = account.promptCacheDirectory?.path else { return nil }
         let detail: String
         switch account.effectiveCodexClient {
-        case .codex: detail = "Recent session sample; account unknown"
-        default: detail = "Cache stats source"
+        case .codex: detail = "Recent Codex sessions in this folder"
+        default: detail = "Usage folder"
         }
         return "\(detail) · \(ConnectorRedactor.redactedPath(path))"
     }
@@ -3080,7 +3104,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     private func detailSourceLabel(for account: LocalProviderAccountConfiguration) -> String {
         switch account.connectorKind {
         case .googleAntigravityQuota:
-            return "AGY status-line quota export"
+            return "Antigravity usage"
         case .claudeOAuthUsage:
             return "Claude OAuth"
         default:
@@ -3089,7 +3113,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     }
 
     private func setupInstruction(for account: LocalProviderAccountConfiguration) -> String {
-        if account.codexQuotaPath != nil { return "Quota from the selected account's token_count events; run Codex on that account for a fresh observation" }
+        if account.codexQuotaPath != nil { return "Use Codex on this account to get a new reading" }
         switch account.connectorKind {
         case .codexRateLimits:
             if account.effectiveCodexClient == .codex {
@@ -3097,7 +3121,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             }
             return "Select the OpenAI CLI auth JSON file"
         case .googleAntigravityQuota:
-            return "Paste Copy Setup into Terminal to add AGY's Stop hook, then restart existing sessions. Interactive and headless runs publish quota; Context Panel never reads its login"
+            return "Click Copy Setup and paste the command into Terminal. Restart any open AGY sessions. Context Panel reads your usage when AGY runs and leaves your sign-in private."
         case .claudeOAuthUsage:
             return "Connect Claude with OAuth for automatic background refresh"
         }
@@ -3799,33 +3823,28 @@ struct ReconnectDashboard: View {
     var body: some View {
         ReconnectDashboardLayout(
             appModel: appModel,
-            accountsTitle: accountsNeedingAction.isEmpty ? "Next Step" : "Accounts",
+            accountsTitle: accountsNeedingAction.isEmpty ? nil : "Accounts",
             onRefresh: {
                 Task { await appModel.refreshLocalConnectors() }
             }
         ) {
-            if accountsNeedingAction.isEmpty {
-                Text(appModel.emptyAttentionActionText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(CPTheme.secondaryText)
-            } else {
-                ForEach(accountsNeedingAction) { account in
-                    ReconnectAccountRow(
-                        account: account,
-                        settingsModel: settingsModel,
-                        attentionReport: appModel.providerReportNeedingAttention(for: account),
-                        refreshSummary: settingsModel.refreshSummary(
-                            for: account,
-                            storedSnapshot: appModel.storedSnapshot
-                        ),
-                        onRefresh: {
-                            Task {
-                                await appModel.refreshLocalConnectors()
-                                settingsModel.load()
-                            }
+            ForEach(accountsNeedingAction) { account in
+                ReconnectAccountRow(
+                    account: account,
+                    settingsModel: settingsModel,
+                    attentionReport: appModel.providerReportNeedingAttention(for: account),
+                    storedSnapshot: appModel.storedSnapshot,
+                    refreshSummary: settingsModel.refreshSummary(
+                        for: account,
+                        storedSnapshot: appModel.storedSnapshot
+                    ),
+                    onRefresh: {
+                        Task {
+                            await appModel.refreshLocalConnectors()
+                            settingsModel.load()
                         }
-                    )
-                }
+                    }
+                )
             }
         }
         .sheet(isPresented: $settingsModel.isClaudeOAuthCodeSheetPresented) {
@@ -3855,7 +3874,7 @@ struct ReconnectDashboard: View {
 private struct ReconnectDashboardLayout<AccountsContent: View>: View {
     @ObservedObject var appModel: ContextPanelAppModel
 
-    let accountsTitle: String
+    let accountsTitle: String?
     let onRefresh: () -> Void
     @ViewBuilder let accountsContent: AccountsContent
 
@@ -3870,10 +3889,12 @@ private struct ReconnectDashboardLayout<AccountsContent: View>: View {
                         Text(appModel.attentionNavigationTitle)
                             .font(.system(size: 28, weight: .semibold))
                             .foregroundStyle(CPTheme.primaryText)
-                        Text(appModel.reconnectSummaryText)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(CPTheme.secondaryText)
-                            .lineLimit(2)
+                        if let summary = appModel.reconnectSummaryText {
+                            Text(summary)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(CPTheme.secondaryText)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer(minLength: 12)
                     Button(action: onRefresh) {
@@ -3900,9 +3921,11 @@ private struct ReconnectDashboardLayout<AccountsContent: View>: View {
                     }
                 }
 
-                DetailCard(title: accountsTitle) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        accountsContent
+                if let accountsTitle {
+                    DetailCard(title: accountsTitle) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            accountsContent
+                        }
                     }
                 }
             }
@@ -3952,7 +3975,7 @@ struct PromptCacheOverviewCard: View {
                             .background(CPTheme.statusColor(comparisonTone).opacity(0.10))
                             .clipShape(Capsule())
                     }
-                    Text(summary.hasPossibleCacheBreak ? "Cached input dropped sharply on the latest window." : "Latest hit rate compared with the token-weighted recent average.")
+                    Text(summary.hasPossibleCacheBreak ? "The latest cache hit rate dropped sharply." : "Latest cache hit rate and the recent average by token.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(summary.hasPossibleCacheBreak ? CPTheme.statusColor(.close) : CPTheme.secondaryText)
                         .lineLimit(2)
@@ -4011,7 +4034,7 @@ struct PromptCacheOverviewCard: View {
             value += " Recent average unavailable."
         }
         if summary.hasPossibleCacheBreak {
-            value += " Possible cache break; cached input dropped sharply on the latest window."
+            value += " The latest cache hit rate dropped sharply."
         }
         value += " Input \(summary.totalInputTokens) tokens. Cached \(summary.totalCachedInputTokens) tokens."
         if let uncached = summary.totalUncachedInputTokens {
@@ -4104,6 +4127,7 @@ private struct ReconnectAccountRow: View {
     let account: LocalProviderAccountConfiguration
     @ObservedObject var settingsModel: SettingsPaneModel
     let attentionReport: StoredProviderReport?
+    let storedSnapshot: StoredUsageSnapshot?
     let refreshSummary: SettingsAccountRefreshSummary?
     let onRefresh: () -> Void
 
@@ -4171,7 +4195,7 @@ private struct ReconnectAccountRow: View {
     private var statusText: String {
         if settingsModel.needsAuthorization(account) {
             return account.connectorKind == .googleAntigravityQuota
-                ? "One-time AGY bridge setup is required."
+                ? "Set up Antigravity usage once to see it here."
                 : "Account access is missing."
         }
         if settingsModel.hasLegacyAuthorization(account) { return "File access needs to be refreshed." }
@@ -4185,9 +4209,10 @@ private struct ReconnectAccountRow: View {
                 return "Google setup is missing from this build. Check provider configuration, then refresh."
             }
             return attentionReport?.userFacingErrorMessage
-                ?? "AGY quota updates whenever AGY runs. Idle time alone does not require setup again."
+                ?? "Usage updates when AGY runs."
         }
-        return settingsModel.detailText(for: account)
+        return settingsModel.codexSourceWarning(for: account, snapshot: storedSnapshot)
+            ?? settingsModel.detailText(for: account)
     }
 }
 
@@ -5607,22 +5632,7 @@ final class ContextPanelAppModel: ObservableObject {
         if let backgroundRefreshDiagnosticMessage, errorMessage == backgroundRefreshDiagnosticMessage {
             return backgroundRefreshDiagnosticMessage
         }
-        if let report = primaryProviderReportNeedingAttention {
-            if report.hasProviderConfigurationFailure {
-                return "Fix \(report.provider.displayName) setup"
-            }
-            return "\(report.provider.displayName) needs attention"
-        }
-        return switch storeStatus {
-        case .failure:
-            "Reconnect account"
-        case .stale:
-            hasProviderReconnectIssue ? "Reconnect account" : refreshAttentionSummary?.refreshNeededTitle ?? "Refresh needed"
-        case .unknown:
-            "Awaiting data; see Settings"
-        default:
-            "Needs attention; see Settings"
-        }
+        return attentionNavigationTitle
     }
 
     var primaryErrorDetailText: String? {
@@ -5630,16 +5640,7 @@ final class ContextPanelAppModel: ObservableObject {
             return nil
         }
         if let report = primaryProviderReportNeedingAttention {
-            if let errorMessage = report.userFacingErrorMessage, !errorMessage.isEmpty {
-                return errorMessage
-            }
-            if report.hasProviderConfigurationFailure {
-                return "Check the app configuration, then refresh."
-            }
-            if report.status == .failure {
-                return "Reconnect this account, then refresh."
-            }
-            return "Refresh now, then check the provider status if it persists."
+            return report.updateDetail
         }
         if let refreshAttentionSummary, storeStatus == .stale {
             return refreshAttentionSummary.refreshNeededDetail
@@ -5656,61 +5657,29 @@ final class ContextPanelAppModel: ObservableObject {
             if report.hasProviderConfigurationFailure {
                 return "Fix \(report.provider.displayName) setup"
             }
-            if report.provider == .google,
-               let errorMessage = report.userFacingErrorMessage,
-               !errorMessage.isEmpty {
-                return "\(report.provider.displayName) needs attention"
+            if report.requiresCredentialReconnect {
+                return "Reconnect \(report.accountName)"
             }
-            return "Reconnect \(report.provider.displayName)"
+            return "Couldn't update \(report.provider.displayName)"
         }
-        if storeStatus == .failure || hasProviderReconnectIssue {
-            return "Reconnect account"
+        if storeStatus == .failure {
+            return "Couldn't update usage"
         }
-        return refreshAttentionSummary?.refreshNeededTitle ?? "Refresh needed"
+        return refreshAttentionSummary?.refreshNeededTitle ?? "Waiting for an update"
     }
 
-    var reconnectSummaryText: String {
+    var reconnectSummaryText: String? {
+        if isRefreshing { return nil }
         if let report = primaryProviderReportNeedingAttention {
-            let target = "\(report.provider.displayName) · \(report.accountName)"
-            if report.hasProviderConfigurationFailure {
-                return "\(target) needs provider setup. Check the app configuration, then refresh."
-            }
-            if let errorMessage = report.userFacingErrorMessage, !errorMessage.isEmpty {
-                return "\(target) needs attention: \(errorMessage)"
-            }
-            if report.status == .failure {
-                return "\(target) needs attention. Reconnect this account, then refresh."
-            }
-            return "\(target) needs attention. Refresh now, then check the provider status if it persists."
+            return report.updateDetail
         }
         if let refreshAttentionSummary, storeStatus == .stale {
             return refreshAttentionSummary.refreshNeededDetail
         }
-        if storeStatus == .stale {
-            if hasProviderReconnectIssue {
-                return "The widget is showing old percentages. Reconnect the affected account, then refresh."
-            }
-            return "The widget is showing old percentages. Refresh Context Panel to update the data."
+        if storeStatus == .stale || storeStatus == .failure, storedSnapshot != nil {
+            return "Showing the last reading."
         }
-        if storeStatus == .failure {
-            return "The latest refresh failed. Reconnect the affected account, then refresh."
-        }
-        if !providerReportsNeedingAttention.isEmpty {
-            return "One or more provider refreshes need attention. Reconnect the affected account, then refresh."
-        }
-        return "Refresh is healthy right now."
-    }
-
-    var emptyAttentionActionText: String {
-        if isRefreshing {
-            return "Refresh is running. This should clear when providers return fresh data."
-        }
-        if storeStatus == .stale,
-           refreshAttentionSummary != nil,
-           providerReportsNeedingAttention.isEmpty {
-            return "No account reconnect is needed for this state. Refresh Context Panel to update expired reset windows; if this persists, check provider diagnostics in Settings."
-        }
-        return "No account reconnect is available for this state. Try Refresh now; if this persists, check provider diagnostics in Settings."
+        return nil
     }
 
     var refreshAttentionSummary: RefreshAttentionSummary? {
@@ -5732,11 +5701,6 @@ final class ContextPanelAppModel: ObservableObject {
             if lhs.provider != rhs.provider { return lhs.provider.displayName < rhs.provider.displayName }
             return lhs.accountName < rhs.accountName
         }.first
-    }
-
-    var hasProviderReconnectIssue: Bool {
-        guard let storedSnapshot else { return false }
-        return !storedSnapshot.reports.reconnectBlockingFailures(coveredBy: storedSnapshot.snapshot.limits).isEmpty
     }
 
     func reportNeedsAttention(_ account: LocalProviderAccountConfiguration) -> Bool {
@@ -5977,7 +5941,7 @@ final class ContextPanelAppModel: ObservableObject {
             if case .skippedAlreadyRunning = decision {
                 loadSnapshot(reloadWidgetTimelines: false)
                 storeStatus = .stale
-                errorMessage = "Another refresh is still running. Try again in a moment."
+                errorMessage = "An update is already running."
                 return
             }
             await limitWarningNotificationService.notifyIfNeeded(decision: decision)
@@ -5985,7 +5949,7 @@ final class ContextPanelAppModel: ObservableObject {
         } catch {
             recordRefreshFailed(runID: runID, finishedAt: Date(), error: error)
             storeStatus = .failure
-            errorMessage = error.localizedDescription
+            errorMessage = "Couldn't finish updating usage."
         }
     }
 
@@ -7500,7 +7464,7 @@ struct AccountCapacityCard: View {
         case .notConnected: return "Not connected · check Settings"
         case .unavailable: return "Unavailable · check Settings"
         case .unknown: return "Unknown · check Settings"
-        case .stale: return "Stale · refresh needed"
+        case .stale: return "Waiting for a new reading"
         case .refreshing: return "Refreshing"
         case .limited: return "Limited"
         case .closeToLimit: return "Close to limit"

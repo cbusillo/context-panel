@@ -309,7 +309,7 @@ private struct CompanionRootView: View {
                                         #if CONTEXT_PANEL_SCREENSHOTS
                                         .accessibilityIdentifier("screenshot-detail")
                                         #endif
-                                } else { Text("Account is no longer in this snapshot.") }
+                                } else { Text("This account is no longer available.") }
                             case .syncAndSettings:
                                 EmptyView()
                             }
@@ -832,7 +832,7 @@ private final class CompanionSyncModel {
         } else {
             refreshSettingsStore = nil
             refreshSettings = .defaultSettings
-            settingsErrorMessage = "Auto-update settings are using defaults because shared app storage is unavailable."
+            settingsErrorMessage = "Couldn't load your auto-update settings. Using the defaults."
         }
 
         if let appearanceSettingsURL = ContextPanelLocations.companionAppearanceSettingsURL() {
@@ -842,7 +842,7 @@ private final class CompanionSyncModel {
         } else {
             appearanceSettingsStore = nil
             appearanceSettings = .defaultSettings
-            appearanceErrorMessage = "Appearance settings are using defaults because shared app storage is unavailable."
+            appearanceErrorMessage = "Couldn't load your appearance settings. Using the defaults."
         }
 
         if let displayPreferencesURL = ContextPanelLocations.companionWidgetDisplayPreferencesURL() {
@@ -854,7 +854,7 @@ private final class CompanionSyncModel {
             }
         } else {
             displayPreferencesStore = nil
-            displayPreferencesErrorMessage = "Widget display settings could not be saved because shared app storage is unavailable."
+            displayPreferencesErrorMessage = "Couldn't save your widget settings."
         }
         #endif
     }
@@ -969,7 +969,7 @@ private final class CompanionSyncModel {
         var updated = refreshSettings
         updated.setIntervalMinutes(minutes)
         guard let refreshSettingsStore else {
-            settingsErrorMessage = "Auto-update settings could not be saved because shared app storage is unavailable."
+            settingsErrorMessage = "Couldn't save your auto-update settings."
             return
         }
         do {
@@ -979,7 +979,7 @@ private final class CompanionSyncModel {
             reloadContextPanelCompanionWidgetTimeline()
             reload()
         } catch {
-            settingsErrorMessage = "Auto-update settings could not be saved."
+            settingsErrorMessage = "Couldn't save your auto-update settings."
         }
     }
 
@@ -1001,7 +1001,7 @@ private final class CompanionSyncModel {
 
     private func saveDisplayPreferences(_ updated: WidgetDisplayPreferences) {
         guard let displayPreferencesStore else {
-            displayPreferencesErrorMessage = "Widget display settings could not be saved because shared app storage is unavailable."
+            displayPreferencesErrorMessage = "Couldn't save your widget settings."
             return
         }
         do {
@@ -1011,7 +1011,7 @@ private final class CompanionSyncModel {
             reloadContextPanelCompanionWidgetTimeline()
             syncDisplayPreferencesToWatch(updated)
         } catch {
-            displayPreferencesErrorMessage = "Widget display settings could not be saved."
+            displayPreferencesErrorMessage = "Couldn't save your widget settings."
         }
     }
 
@@ -1074,7 +1074,7 @@ private final class CompanionSyncModel {
 
     private func saveAppearanceSettings(_ updated: CompanionAppearanceSettings) {
         guard let appearanceSettingsStore else {
-            appearanceErrorMessage = "Appearance settings could not be saved because shared app storage is unavailable."
+            appearanceErrorMessage = "Couldn't save your appearance settings."
             return
         }
         do {
@@ -1083,7 +1083,7 @@ private final class CompanionSyncModel {
             appearanceErrorMessage = nil
             reloadContextPanelCompanionWidgetTimeline()
         } catch {
-            appearanceErrorMessage = "Appearance settings could not be saved."
+            appearanceErrorMessage = "Couldn't save your appearance settings."
         }
     }
 }
@@ -1431,9 +1431,11 @@ private struct CompanionSyncStatusView: View {
                 .font(.headline)
                 .foregroundStyle(palette.primaryText)
 
-            Text(presentation.detail)
-                .font(.subheadline)
-                .foregroundStyle(palette.secondaryText)
+            if !presentation.detail.isEmpty {
+                Text(presentation.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(palette.secondaryText)
+            }
 
             if let usageSummary = presentation.usageSummary {
                 Label(usageSummary, systemImage: "gauge.medium")

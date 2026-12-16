@@ -42,7 +42,6 @@ public enum AccountTerms {
     public static let removeAccount = "Remove account"
     public static let removeAccountEverywhere = "Remove account everywhere"
     public static let removeAccountEverywhereTitle = "Remove account everywhere?"
-    public static let removalExplanation = "This account and any lanes from its setup will disappear from all Macs and companions after their next successful sync. Credentials, home folders and history stay on each Mac."
     public static let resumeUpdates = "Resume updates"
     public static let addAccount = "Add account"
     public static let addAccountMenu = "Add account…"

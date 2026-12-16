@@ -151,15 +151,15 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
         if isStale(at: now) {
             return cards.first?.accountTitle != nil
                 ? AccountCapacityState.stale.displayText + " " + AccountTerms.accounts.lowercased()
-                : "Saved provider runway"
+                : "Showing saved usage"
         }
         if cards.contains(where: { $0.status == .failure || $0.status == .limited }) {
-            return "Provider attention"
+            return "Accounts to check"
         }
         if cards.contains(where: { $0.status == .close }) {
-            return "Runway is getting tight"
+            return "Getting close to a limit"
         }
-        return cards.first?.accountTitle != nil ? AccountTerms.accounts : "Provider runway"
+        return cards.first?.accountTitle != nil ? AccountTerms.accounts : "Usage by provider"
     }
 
     public func freshnessText(at now: Date) -> String {
@@ -191,7 +191,7 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
             case .close, .limited, .stale, .failure, .loading:
                 statusLabel(section.status)
             case .healthy, .unknown:
-                capacityLane?.kind == .accountStatus ? "No fresh capacity" : "Unknown"
+                capacityLane?.kind == .accountStatus ? AccountTerms.noCurrentReading : "Unknown"
             }
         }
         let detail = detailText(lane: displayLane, mode: mode, fallbackStatus: section.status)
@@ -224,7 +224,7 @@ public struct TVTopShelfDocument: Codable, Equatable, Sendable {
         lane: TVRunwayLane,
         fallbackStatus: UsageStatus
     ) -> String {
-        guard let detail = lane.detailText, detail != "No fresh capacity data" else {
+        guard let detail = lane.detailText, detail != AccountTerms.noCurrentReading else {
             return statusLabel(fallbackStatus)
         }
         let headline = lane.title.split(separator: "·").first.map {

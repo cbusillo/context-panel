@@ -39,7 +39,7 @@ final class ContextPanelTVTopShelfProvider: TVTopShelfContentProvider {
                 generatedAt: now,
                 limits: [],
                 status: .unknown,
-                message: "Open Context Panel on your Mac to publish provider runway."
+                message: "Open Context Panel on your Mac to share usage here."
             ),
             mode: .countsOnly,
             now: now
