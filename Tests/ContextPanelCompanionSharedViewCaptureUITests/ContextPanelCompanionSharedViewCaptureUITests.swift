@@ -28,9 +28,13 @@ final class ContextPanelCompanionSharedViewCaptureUITests: XCTestCase {
 
     func testCaptureSharedView() throws {
         let request = try CaptureRequest(environment: ProcessInfo.processInfo.environment)
+        #if !os(visionOS)
+        // The image is drawn in this process. On visionOS, XCUITest's launch hangs at random
+        // on hosted simulators, so the capture script checks the app starts with simctl instead.
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
+        #endif
         verifyRequest(request)
 
         try captureStableImages(named: "baseline", route: .captureBaseline)

@@ -11,9 +11,12 @@ How each platform is captured:
 
 - macOS app and widget: the SwiftPM `ContextPanelSharedViewRenderer` tool draws
   the cell on the host. No app or extension bundle is involved.
-- iPhone, iPad and Vision Pro: an app-associated, non-shipping XCUITest launches
-  the Release app and draws the cell in its frame with SwiftUI `ImageRenderer`
-  (`Tests/ContextPanelCompanionSharedViewCaptureUITests`).
+- iPhone, iPad and Vision Pro: an app-associated, non-shipping XCUITest draws
+  the cell in its frame with SwiftUI `ImageRenderer`
+  (`Tests/ContextPanelCompanionSharedViewCaptureUITests`). On iPhone and iPad
+  the test also launches the Release app. On Vision Pro, XCUITest's launch
+  hangs at random on hosted simulators, so the job instead starts the app with
+  `simctl launch` and fails if it is not still running 15 seconds later.
 - Watch and Apple TV: the job launches the Release app on the simulator with the
   gallery arguments and takes a stable screenshot. The Watch complication and
   the Top Shelf banner are drawn by the app into a framed cell that the job

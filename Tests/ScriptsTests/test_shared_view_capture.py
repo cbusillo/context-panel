@@ -222,6 +222,7 @@ class FakeRunner:
         sticky_route_until_erase: bool = False,
         xcuitest_manifest_error: str | None = None,
         png_bit_depth: int = 8,
+        app_exits_after_launch: bool = False,
         rendered_cell: str = "written",
     ) -> None:
         self.calls: list[tuple[list[str], int]] = []
@@ -257,6 +258,7 @@ class FakeRunner:
         self.sticky_route_until_erase = sticky_route_until_erase
         self.xcuitest_manifest_error = xcuitest_manifest_error
         self.png_bit_depth = png_bit_depth
+        self.app_exits_after_launch = app_exits_after_launch
         self.device_list_calls = 0
         self.verb_call_counts: dict[str, int] = {}
         self.active_route: dict[str, str | None] = {}
@@ -422,6 +424,11 @@ class FakeRunner:
             self.installed_app_bundle = args[-1]
         if args[:3] == ["xcrun", "simctl", "get_app_container"] and args[-1] == "data":
             return CommandResult(0, f"{self.data_container}\n", "")
+        if args[:3] == ["xcrun", "simctl", "spawn"] and args[4:] == ["launchctl", "list"]:
+            running = "" if self.app_exits_after_launch else (
+                f"4242\t0\tUIKitApplication:{capture_module.APP_BUNDLE_IDENTIFIER}[1a2b][rb-legacy]\n"
+            )
+            return CommandResult(0, "PID\tStatus\tLabel\n" + running, "")
         if args[:3] == ["xcrun", "simctl", "get_app_container"]:
             output = self.container_output or str(self.container_path or self.installed_app_bundle)
             return CommandResult(0, f"{output}\n", "")
@@ -943,10 +950,12 @@ class SharedViewCaptureTests(unittest.TestCase):
             for args, timeout in runner.calls
             if args[1:3] == ["xcresulttool", "export"]
         ])
-        self.assertEqual([], self.sleeps)
-        # The cells share one simulator; the app is terminated between them.
-        self.assertEqual(1, sum(args[2] == "terminate" for args in commands))
-        self.assertFalse(any(args[2] in {"ui", "launch", "io", "openurl", "erase"} for args in commands))
+        # The launch check waits once; the cells share one simulator and the app is
+        # terminated after the launch check and between cells.
+        self.assertEqual([capture_module.VISIONOS_LAUNCH_SMOKE_SECONDS], self.sleeps)
+        self.assertEqual(2, sum(args[2] == "terminate" for args in commands))
+        self.assertEqual(1, sum(args[2] == "launch" for args in commands))
+        self.assertFalse(any(args[2] in {"ui", "io", "openurl", "erase"} for args in commands))
         self.assertEqual(
             [
                 (
@@ -972,6 +981,24 @@ class SharedViewCaptureTests(unittest.TestCase):
         self.assertEqual(["xcuitest-render-route"] * 2, [
             item["appearanceMechanism"] for item in receipt["captures"]
         ])
+
+    # Breaks if CI stops catching a visionOS app that exits right after it starts.
+    def test_visionos_launch_check_fails_the_profile_when_the_app_does_not_stay_running(self) -> None:
+        scenarios = (
+            (FakeRunner(app_exits_after_launch=True), "visionos-launch-smoke-exited"),
+            (FakeRunner(fail_at="launch"), "visionos-launch-smoke-failed"),
+            (FakeRunner(timeout_at="launch"), "visionos-launch-smoke-timeout"),
+        )
+        for index, (runner, error_code) in enumerate(scenarios):
+            with self.subTest(error_code=error_code):
+                self.write_plan(["visionos.app"])
+                self.write_config(("visionos",))
+
+                exit_code, receipt = self.execute(runner, run_id=f"visionos-smoke-{index}")
+
+                self.assertEqual(EXIT_UNKNOWN, exit_code)
+                self.assert_capture_errors(receipt, error_code, error_code)
+                self.assertFalse(any(args[0] == "xcodebuild" for args, _ in runner.calls))
 
     def test_visionos_xcui_capture_accepts_16_bit_png_attachments(self) -> None:
         self.write_plan(["visionos.app"])

@@ -115,6 +115,9 @@ SIMCTL_SCREENSHOT_TIMEOUT = 60
 SIMCTL_SHUTDOWN_TIMEOUT = 30
 SIMCTL_DELETE_TIMEOUT = 60
 XCODEBUILD_VISIONOS_CAPTURE_TIMEOUT = 600
+VISIONOS_LAUNCH_SMOKE_SECONDS = 15
+# A slow hosted simulator took 45 seconds to list its processes.
+SIMCTL_PROCESS_LIST_TIMEOUT = 120
 XCRESULT_EXPORT_TIMEOUT = 60
 CAPTURE_SETTLE_SECONDS = 3.0
 MAX_STABILITY_SAMPLE_COUNT = 6
@@ -1897,6 +1900,46 @@ def _installed_app_error(runner: Runner, simulator_id: str, profile: CaptureProf
     return None if installed_identity == source_identity else "simctl-app-container-mismatch"
 
 
+def _visionos_launch_smoke_error(
+    runner: Runner,
+    simulator_id: str,
+    profile: CaptureProfile,
+    sleeper: Callable[[float], None],
+) -> str | None:
+    """Start the visionOS app outside XCUITest and check it is still running.
+
+    The visionOS capture test draws its images without launching the app, so this
+    is CI's check that the app starts. XCUITest's own launch hangs at random on
+    hosted visionOS simulators, while `simctl launch` does not.
+    """
+    launched = _run(
+        runner,
+        ["xcrun", "simctl", "launch", simulator_id, profile.bundle_identifier],
+        SIMCTL_LAUNCH_TIMEOUT,
+    )
+    if launched.returncode != 0 or launched.timed_out:
+        return _command_error_code(launched, "visionos-launch-smoke")
+    sleeper(VISIONOS_LAUNCH_SMOKE_SECONDS)
+    listed = _run(
+        runner,
+        ["xcrun", "simctl", "spawn", simulator_id, "launchctl", "list"],
+        SIMCTL_PROCESS_LIST_TIMEOUT,
+    )
+    if listed.returncode != 0 or listed.timed_out:
+        return _command_error_code(listed, "visionos-launch-smoke-list")
+    running = re.compile(
+        rf"^\d+\t\S+\tUIKitApplication:{re.escape(profile.bundle_identifier)}\[", re.MULTILINE
+    )
+    if running.search(listed.stdout) is None:
+        return "visionos-launch-smoke-exited"
+    _run(
+        runner,
+        ["xcrun", "simctl", "terminate", simulator_id, profile.bundle_identifier],
+        SIMCTL_TERMINATE_TIMEOUT,
+    )
+    return None
+
+
 def _capture_profile(
     profile: CaptureProfile,
     requirements: tuple[CaptureRequirement, ...],
@@ -2002,6 +2045,8 @@ def _capture_profile(
                 break
             if verb == "install":
                 lifecycle_error = _installed_app_error(runner, simulator_id, profile)
+                if lifecycle_error is None and profile.name == "visionos":
+                    lifecycle_error = _visionos_launch_smoke_error(runner, simulator_id, profile, sleeper)
                 if lifecycle_error is not None:
                     break
 
