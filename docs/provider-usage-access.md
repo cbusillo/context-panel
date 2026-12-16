@@ -368,8 +368,9 @@ to the refresh agent's `--ingest-antigravity-account`, with `stack_with_default`
 so AGY's own status line still shows. It does so only when there is no status
 line or when the existing one is Context Panel's (this flag or the retired
 `--ingest-antigravity-status-line`); a status line of your own stays. Without
-Context Panel's status line, no new account readings arrive: Google stays on its
-own Mac if no account was ever read, and otherwise keeps the last account read.
+Context Panel's status line, no new account readings arrive: if no account was
+ever read, Google has no shared identity, so other Macs don't keep it; otherwise
+it keeps the last account read.
 Removal deletes only Context Panel's status line. Every other setting stays in
 place.
 
