@@ -3121,7 +3121,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             }
             return "Select the OpenAI CLI auth JSON file"
         case .googleAntigravityQuota:
-            return "Click Copy Setup and paste the command into Terminal. Restart any open AGY sessions. Context Panel reads your usage when AGY runs and leaves your sign-in private."
+            return "Click Copy Setup and paste the command into Terminal. Restart any open AGY sessions. Context Panel reads your usage when AGY runs, and which Google account is signed in so your other devices can show it."
         case .claudeOAuthUsage:
             return "Connect Claude with OAuth for automatic background refresh"
         }

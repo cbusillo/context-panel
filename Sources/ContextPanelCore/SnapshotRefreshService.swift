@@ -519,6 +519,8 @@ public struct SnapshotRefreshService: Sendable {
     }
 
     public func invalidateSharedAccounts() { companionSyncPublisher?.sharedAccountCache?.invalidate() }
+    /// The resolver scheduled refreshes use, so an immediate Google publication shares the same identity.
+    public var accountIdentityResolver: ProviderAccountIdentityResolver? { companionSyncPublisher?.remoteStore?.accountIdentityResolver }
     public func receiveSharedAccounts(now: Date) async { _ = await companionSyncPublisher?.receiveSharedAccounts(now: now) }
     /// Reads and decodes saved files, so callers keep the document until its inputs change (#1098).
     public func sharedPresentationDocument(stored: StoredUsageSnapshot, now: Date,

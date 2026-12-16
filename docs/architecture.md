@@ -166,6 +166,9 @@ MVP connectors:
   standard input, atomically saves a sanitized App Group snapshot and merges
   Google readings through the normal refresh lock, without refreshing other
   providers. Guided setup preserves other hooks and never reads AGY login data.
+  Setup also adds AGY's status line, whose payload names the signed-in Google
+  account; the helper keeps only that email, in the app-owned Keychain, as
+  Google's shared identity.
 - Claude provider: store Context Panel-owned Claude OAuth tokens, refresh them
   through Anthropic's OAuth token endpoint when needed, call the Claude OAuth
   usage endpoint, and normalize returned utilization windows into reported

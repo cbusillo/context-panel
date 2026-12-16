@@ -9,7 +9,7 @@ primary. Explicit linking is reserved for a provider that truly has no ID.
 | --- | --- | --- |
 | OpenAI | Authenticated `chatgpt_account_id`, falling back to the auth tokens' `account_id` | Require the canonical `chatgpt_user_id` from either ID or access token, rejecting conflicts, independent of plan. Missing user claims retain separate, publisher-scoped local sources without minting an account-only alternative namespace. |
 | Anthropic | `account.uuid` from Context Panel's own authenticated `/api/oauth/profile` response, scoped by required `organization.uuid` | Profile uses the same access token as the successful usage request, including after refresh. Missing or malformed identity leaves quota usable and identity unavailable. |
-| Google / Antigravity | Proposed Google OIDC issuer plus `sub` | The `/usage` quota connector does not expose a verified subject ID. No email hash is treated as a provider ID. A supported subject export or a bound Context Panel-owned Google login remains to be qualified. [Owner question on #722](https://github.com/cbusillo/context-panel/issues/722#issuecomment-5951844161). |
+| Google / Antigravity | The signed-in email from AGY's status line, normalized to lowercase | AGY exposes no stable account ID; its status-line payload carries `email` beside the quota. The Director chose the email as Google's ID on [#1269](https://github.com/cbusillo/context-panel/issues/1269), answering the [#722 question](https://github.com/cbusillo/context-panel/issues/722#issuecomment-5951844161). The raw email stays in the app-owned Keychain. Like the other providers' IDs it doesn't expire: it stays Google's identity until AGY reports another account, because an account's old local entry is retired once it is shared. Right after a switch, the reading already on disk shows under the new account until its first `/usage`. |
 | OpenAI session-only quota | Not yet qualified | A session quota event does not carry a provider account ID. A current login cannot by itself identify a historical event from a switched login. Retain an unverified local lane until account-specific attribution is established. |
 
 ## Private shared key
@@ -98,9 +98,6 @@ withhold unconfirmed remote-only accounts.
 
 ## Remaining qualification and owner boundaries
 
-- Google subject export/bound sign-in remains an open
-  [owner question on #722](https://github.com/cbusillo/context-panel/issues/722#issuecomment-5951844161).
-  Antigravity quota continues locally; email/LDAP is not promoted to identity.
 - Session-only OpenAI events remain unverified; current credentials cannot prove
   attribution of historical events from a switched login.
 - Chris approved and deployed the additive encrypted Production schema on

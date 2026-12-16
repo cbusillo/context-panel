@@ -18,6 +18,7 @@ struct ContextPanelRefreshAgent {
                 "--webhook-credentials-present",
                 "--bookmark-access-summary",
                 GoogleAntigravityUsageBridge.ingestArgument,
+                GoogleAntigravityAccountBridge.ingestArgument,
             ].contains($0)
         }
         if !recognizedUtilityArguments.isEmpty {
@@ -38,6 +39,12 @@ struct ContextPanelRefreshAgent {
                 printBookmarkAccessSummary()
             case GoogleAntigravityUsageBridge.ingestArgument:
                 await ingestAntigravityUsage()
+                Foundation.exit(0)
+            case GoogleAntigravityAccountBridge.ingestArgument:
+                // AGY's status line: record the signed-in Google account, print nothing, never fail.
+                if let data = try? boundedStandardInput(maximumBytes: GoogleAntigravityAccountBridge.maximumInputBytes) {
+                    GoogleAntigravityAccountBridge.ingest(data: data, store: .standard(), now: Date())
+                }
                 Foundation.exit(0)
             default:
                 Foundation.exit(64)

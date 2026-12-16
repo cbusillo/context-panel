@@ -4,7 +4,10 @@ import Foundation
 public enum ProviderAccountIdentifierKind: String, Codable, Sendable {
     case chatGPTAccountID = "chatgpt_account_id"
     case claudeAccountUUID = "account.uuid"
-    case googleSubject = "oidc.iss+sub"
+    /// The signed-in email Antigravity reports; Antigravity exposes no stable account ID (#1269).
+    /// The raw value predates the email decision. It stays because builds before #1269 accept only it
+    /// for Google; it is a label inside a keyed digest and is never shown.
+    case googleAccountEmail = "oidc.iss+sub"
 }
 
 /// Raw provider identifiers are input material, never a snapshot payload.
@@ -16,14 +19,29 @@ public struct ProviderAccountIdentityMaterial: Sendable, CustomStringConvertible
 
     public init?(provider: Provider, kind: ProviderAccountIdentifierKind, identifier: String, scope: String = "") {
         guard !identifier.isEmpty, identifier.utf8.count <= 512, scope.utf8.count <= 512,
-              !identifier.contains("@"), !identifier.contains(where: { $0.isWhitespace || $0.isNewline }),
+              !identifier.contains(where: { $0.isWhitespace || $0.isNewline }),
+              // Only Google's identifier is an email; an email in any other kind is a wrong field.
+              identifier.contains("@") == (kind == .googleAccountEmail),
               (provider == .openAI && kind == .chatGPTAccountID)
                 || (provider == .anthropic && kind == .claudeAccountUUID)
-                || (provider == .google && kind == .googleSubject) else { return nil }
+                || (provider == .google && kind == .googleAccountEmail) else { return nil }
         self.provider = provider
         self.kind = kind
         self.identifier = identifier
         self.scope = scope
+    }
+
+    /// The Google account Antigravity reports as signed in, normalized so case never splits an account.
+    public static func googleAccount(email: String) -> Self? {
+        normalizedGoogleEmail(email).flatMap { Self(provider: .google, kind: .googleAccountEmail, identifier: $0) }
+    }
+
+    static func normalizedGoogleEmail(_ email: String) -> String? {
+        let value = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parts = value.split(separator: "@", omittingEmptySubsequences: false)
+        guard value.utf8.count <= 254, parts.count == 2, !parts[0].isEmpty, parts[1].contains("."),
+              !value.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return value
     }
 
     public var description: String { "Provider account identity material [redacted]" }
@@ -110,7 +128,7 @@ public struct SharedProviderAccountIdentity: Codable, Equatable, Sendable {
         guard Self.isSharedAccountID(accountID),
               (provider == .openAI && kind == .chatGPTAccountID)
                 || (provider == .anthropic && kind == .claudeAccountUUID)
-                || (provider == .google && kind == .googleSubject) else {
+                || (provider == .google && kind == .googleAccountEmail) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Invalid shared account identity"))
         }
