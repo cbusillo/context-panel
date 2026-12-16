@@ -697,8 +697,9 @@ public struct GoogleAntigravityAccountStore: Sendable {
         if let saved, saved.email == email, saved.observedAt <= now,
            now.timeIntervalSince(saved.observedAt) < Self.rewriteInterval { return false }
         let since = saved.flatMap { $0.email == email && $0.since <= now ? $0.since : nil } ?? now
+        // Full precision: an account switch and a quota reading can fall in the same second.
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .secondsSince1970
         guard let data = try? encoder.encode(Reading(email: email, since: since, observedAt: now)) else { return false }
         return (try? store.save(data, accountID: Self.keychainAccountID)) != nil
     }
@@ -716,7 +717,9 @@ public struct GoogleAntigravityAccountStore: Sendable {
 
     private func load() -> Reading? {
         guard let data = try? store.load(accountID: Self.keychainAccountID), data.count <= 4096 else { return nil }
-        return try? JSONDecoder.contextPanelISO8601.decode(Reading.self, from: data)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return try? decoder.decode(Reading.self, from: data)
     }
 }
 
@@ -1043,7 +1046,7 @@ public enum GoogleAntigravityUsageSetup {
             const status = settings && settings.statusLine;
             const command = typeof status === 'string' ? status : status && status.command;
             // Context Panel's own status line, current or from before the Stop hook; never someone else's.
-            const ours = typeof command === 'string' && /^(?:'(?:[^']|'\\'')*\/ContextPanelRefreshAgent'|"(?:[^"\\]|\\.)*\/ContextPanelRefreshAgent"|[^\s'"]*\/ContextPanelRefreshAgent|ContextPanelRefreshAgent)\s+--ingest-antigravity-(?:status-line|account)$/.test(command.trim());
+            const ours = typeof command === 'string' && /^(?:'(?:[^']|'\\'')*\/ContextPanelRefreshAgent'|"(?:[^"\\]|\\.)*\/ContextPanelRefreshAgent"|[^\s'";&|<>()$`]*\/ContextPanelRefreshAgent|ContextPanelRefreshAgent)\s+--ingest-antigravity-(?:status-line|account)$/.test(command.trim());
             let keptOwnStatusLine = false;
             if (installing) {
                 const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";

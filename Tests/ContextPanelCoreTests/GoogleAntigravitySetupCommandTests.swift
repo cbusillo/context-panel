@@ -92,6 +92,14 @@ import Testing
     #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
     #expect(try read(settings) == composed as NSDictionary)
 
+    let prefixed: [String: Any] = ["statusLine": ["type": "command",
+        "command": "my-status;/opt/bin/ContextPanelRefreshAgent --ingest-antigravity-account"]]
+    try write(prefixed, to: settings)
+    #expect(try run(setup) == 0)
+    #expect(try read(settings) == prefixed as NSDictionary)
+    #expect(try run(GoogleAntigravityUsageSetup.removeCommand) == 0)
+    #expect(try read(settings) == prefixed as NSDictionary)
+
     // Context Panel's own status line keeps the user's extra options when setup runs again.
     try write(["statusLine": ["type": "command", "padding": 1,
         "command": GoogleAntigravityUsageSetup.statusLineCommand(applicationBundleURL: bundle)]], to: settings)

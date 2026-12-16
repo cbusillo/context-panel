@@ -186,9 +186,13 @@ struct ContextPanelRefreshAgent {
         }
         var readingWasSaved = false
         do {
+            // The hook starts this helper beside `agy -p /usage`, so this is when the request began. A reading
+            // stamped then never belongs to an account the status line first reported while it ran (#1269).
+            let requestedAt = Date()
             let data = try boundedStandardInput(maximumBytes: GoogleAntigravityUsageBridge.maximumInputBytes, timeout: 40)
             let result = try GoogleAntigravityUsageBridge.ingest(
                 data: data,
+                observedAt: requestedAt,
                 store: GoogleAntigravityUsageSnapshotStore(snapshotURL: snapshotURL)
             )
             if case .saved(let snapshot) = result {

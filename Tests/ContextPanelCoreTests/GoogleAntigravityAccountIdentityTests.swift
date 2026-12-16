@@ -66,6 +66,11 @@ private func connector(_ store: GoogleAntigravityAccountStore?, resolves: Bool =
     #expect(first.accountIdentityStatus == .verified)
     #expect(switched.sharedAccountIdentity == nil)
     #expect(switched.accountID == unverified.accountID)
+    // A switch in the same second as the reading still counts: times keep full precision.
+    let sameSecond = GoogleAntigravityAccountStore(store: MemoryCredentialStore())
+    GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: sameSecond, now: accountNow.addingTimeInterval(0.2))
+    #expect(sameSecond.material(now: accountNow.addingTimeInterval(1), quotaObservedAt: accountNow) == nil)
+    #expect(sameSecond.material(now: accountNow.addingTimeInterval(1), quotaObservedAt: accountNow.addingTimeInterval(0.4)) != nil)
     // Seeing the same account again keeps its first sighting, so the earlier quota stays unclaimed.
     GoogleAntigravityAccountBridge.ingest(data: statusLine(email: "second@example.invalid"), store: store, now: accountNow.addingTimeInterval(5_000))
     #expect(try #require(await connector(store).refresh(now: accountNow.addingTimeInterval(5_000)).reports.first).sharedAccountIdentity == nil)
