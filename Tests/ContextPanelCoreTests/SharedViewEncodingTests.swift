@@ -1,3 +1,4 @@
+import Compression
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -36,6 +37,59 @@ private func decoded(_ data: Data, width: Int, height: Int) throws -> [UInt8] {
     return bytes
 }
 
+/// The straight RGBA samples stored in an 8-bit RGBA PNG, as the reference checker reads them.
+private func storedRGBA(_ png: Data) throws -> [UInt8] {
+    let bytes = [UInt8](png)
+    var offset = 8, width = 0, height = 0
+    var compressed = [UInt8]()
+    while offset + 8 <= bytes.count {
+        let length = bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+        let type = String(decoding: bytes[offset + 4..<offset + 8], as: UTF8.self)
+        let body = Array(bytes[offset + 8..<offset + 8 + length])
+        if type == "IHDR" {
+            width = body[0..<4].reduce(0) { $0 << 8 | Int($1) }
+            height = body[4..<8].reduce(0) { $0 << 8 | Int($1) }
+            #expect(body[8] == 8 && body[9] == 6 && body[12] == 0)
+        }
+        if type == "IDAT" { compressed += body }
+        offset += 12 + length
+    }
+    let deflated = Array(compressed.dropFirst(2)) // zlib header; the stream's Adler-32 is ignored by raw DEFLATE
+    let stride = width * 4
+    var raw = [UInt8](repeating: 0, count: height * (stride + 1))
+    let count = deflated.withUnsafeBufferPointer { source in
+        raw.withUnsafeMutableBufferPointer { destination in
+            compression_decode_buffer(destination.baseAddress!, destination.count, source.baseAddress!, source.count,
+                                      nil, COMPRESSION_ZLIB)
+        }
+    }
+    try #require(count == raw.count)
+    var rgba = [UInt8](), previous = [UInt8](repeating: 0, count: stride)
+    for row in 0..<height {
+        let filter = raw[row * (stride + 1)]
+        var line = Array(raw[row * (stride + 1) + 1..<(row + 1) * (stride + 1)])
+        for index in 0..<stride {
+            let left = index >= 4 ? Int(line[index - 4]) : 0, up = Int(previous[index])
+            let upperLeft = index >= 4 ? Int(previous[index - 4]) : 0
+            let predictor: Int = switch filter {
+            case 1: left
+            case 2: up
+            case 3: (left + up) / 2
+            case 4: {
+                let estimate = left + up - upperLeft
+                let (a, b, c) = (abs(estimate - left), abs(estimate - up), abs(estimate - upperLeft))
+                return a <= b && a <= c ? left : (b <= c ? up : upperLeft)
+            }()
+            default: 0
+            }
+            line[index] = UInt8((Int(line[index]) + predictor) & 0xFF)
+        }
+        rgba += line
+        previous = line
+    }
+    return rgba
+}
+
 private func largestDifference(_ a: [UInt8], _ b: [UInt8]) -> Int {
     zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 0
 }
@@ -61,9 +115,12 @@ private func largestDifference(_ a: [UInt8], _ b: [UInt8]) -> Int {
     CGImageDestinationAddImage(destination, image, nil)
     #expect(CGImageDestinationFinalize(destination))
 
-    let direct = try decoded(try #require(SharedViewEncoding.png(pixels)), width: pixels.width, height: pixels.height)
+    let directPNG = try #require(SharedViewEncoding.png(pixels))
+    let direct = try decoded(directPNG, width: pixels.width, height: pixels.height)
     let reference = try decoded(system as Data, width: pixels.width, height: pixels.height)
     #expect(largestDifference(direct, reference) <= 1)
+    // The reference checker compares the straight values stored in the file; low alpha amplifies errors there.
+    #expect(largestDifference(try storedRGBA(directPNG), try storedRGBA(system as Data)) <= 1)
 }
 
 // Breaks if a refused system encoding fails the capture instead of writing the pixels directly.
