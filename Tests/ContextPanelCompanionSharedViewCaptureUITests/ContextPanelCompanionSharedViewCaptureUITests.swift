@@ -52,21 +52,41 @@ final class ContextPanelCompanionSharedViewCaptureUITests: XCTestCase {
     }
 
     private func renderedGalleryPNG(route: ValidationGalleryRoute, sample: String) throws -> Data {
-        let content = CaptureCellView(route: route, host: CaptureSurface.current.host)
-        let renderer = ImageRenderer(content: content)
+        let renderer = ImageRenderer(content: CaptureCellView(route: route, host: CaptureSurface.current.host))
         renderer.scale = SharedViewFrame.referenceScale
         renderer.isOpaque = false
         guard let image = renderer.uiImage else {
-            throw CaptureError.imageRenderingFailed(sample)
+            throw CaptureError.pngEncodingFailed("\(sample): nothing drawn")
         }
-        if let data = image.pngData() {
+        let result = SharedViewEncoding.encode(
+            image,
+            system: { $0.pngData() },
+            pixels: { image in
+                guard let cgImage = image.cgImage else { return nil }
+                let width = cgImage.width, height = cgImage.height
+                var bytes = [UInt8](repeating: 0, count: width * height * 4)
+                let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                    guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                        bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+                    return true
+                }
+                return drawn ? SharedViewEncoding.Pixels(width: width, height: height, premultipliedRGBA: bytes) : nil
+            },
+            describe: { image in
+                guard let cgImage = image.cgImage else { return "an image without a CGImage, \(image.size) at \(image.scale)x" }
+                return "\(cgImage.width)x\(cgImage.height), \(cgImage.bitsPerComponent)-bit, "
+                    + "\(cgImage.colorSpace?.name.map { $0 as String } ?? "no color space"), alpha \(cgImage.alphaInfo.rawValue)"
+            },
+            recovered: { print("Wrote \(sample) directly: \($0)") }
+        )
+        switch result {
+        case .success(let data):
             return data
+        case .failure(let failure):
+            throw CaptureError.pngEncodingFailed("\(sample): \(failure)")
         }
-        print("Retrying PNG encoding for \(sample) using the same rendered image")
-        guard let data = image.pngData() else {
-            throw CaptureError.pngEncodingFailed(sample)
-        }
-        return data
     }
 
     private func captureStableImages(
@@ -295,7 +315,6 @@ private struct CaptureRequest {
 }
 
 private enum CaptureError: Error {
-    case imageRenderingFailed(String)
     case pngEncodingFailed(String)
     case invalidEnvironment
     case invalidRoute
