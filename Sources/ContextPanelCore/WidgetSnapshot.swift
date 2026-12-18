@@ -618,7 +618,7 @@ private struct CompanionUsagePresentation {
                 ).first
             }
             guard ageStaleAccounts.contains(key), report.status.canAgeToStale else { return report }
-            return report.replacingStatus(with: .stale)
+            return report.withStatus(.stale)
         }
     }
 }
@@ -680,24 +680,6 @@ private extension UsageLimit {
             && used == nil
             && limit == nil
             && resetsAt == nil
-    }
-}
-
-private extension StoredProviderReport {
-    func replacingStatus(with status: UsageStatus) -> StoredProviderReport {
-        StoredProviderReport(
-            provider: provider,
-            accountID: accountID,
-            configuredAccountID: configuredAccountID,
-            accountName: accountName,
-            generatedAt: generatedAt,
-            resetCredits: resetCredits,
-            cyberAccess: cyberAccess,
-            codexAgentPromptStatus: codexAgentPromptStatus,
-            status: status,
-            accessState: accessState,
-            errorMessage: errorMessage
-        )
     }
 }
 

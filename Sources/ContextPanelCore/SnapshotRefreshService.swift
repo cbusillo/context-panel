@@ -1057,7 +1057,7 @@ private extension AccountConnectorKind {
         switch self {
         case .codexRateLimits:
             true
-        case .googleAntigravityQuota, .claudeOAuthUsage:
+        case .googleAntigravityQuota, .claudeOAuthUsage, .grokWeeklyUsage:
             false
         }
     }

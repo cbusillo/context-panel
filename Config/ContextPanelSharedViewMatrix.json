@@ -26,14 +26,14 @@
     {
       "id": "macos.app",
       "cells": [
-        { "id": "baseline", "fixtureID": "healthy", "family": "systemLarge", "appearance": "light", "presentation": "overview", "accessibility": "default", "justification": "Baseline desktop overview." },
+        { "id": "baseline", "fixtureID": "grok-weekly", "family": "systemLarge", "appearance": "light", "presentation": "overview", "accessibility": "default", "justification": "Four providers in the desktop overview." },
         { "id": "stress", "fixtureID": "dense-accounts", "family": "systemLarge", "appearance": "dark", "presentation": "detail", "accessibility": "default", "justification": "Dense-account detail pressure." }
       ]
     },
     {
       "id": "macos.widget",
       "cells": [
-        { "id": "baseline", "fixtureID": "healthy", "family": "systemSmall", "appearance": "light", "presentation": "widget", "accessibility": "default", "justification": "Compact widget baseline." },
+        { "id": "baseline", "fixtureID": "grok-weekly", "family": "systemSmall", "appearance": "light", "presentation": "widget", "accessibility": "default", "justification": "Compact widget with four providers and a Grok key warning." },
         { "id": "stress", "fixtureID": "fit-fallback", "family": "systemMedium", "appearance": "dark", "presentation": "widget", "accessibility": "default", "justification": "Long-label widget fallback." }
       ]
     },

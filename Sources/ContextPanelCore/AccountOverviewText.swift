@@ -1,5 +1,20 @@
 import Foundation
 
+public extension AccountOverview.Account {
+    func grokKeyNotice(now: Date, compact: Bool = false) -> String? {
+        if needsGrokKeyReplacement { return AccountTerms.replaceGrokKey }
+        guard let expiry = grokKeyExpiresAt, expiry.timeIntervalSince(now) <= 14 * 86_400 else { return nil }
+        let date = compact ? expiry.formatted(.dateTime.month(.abbreviated).day())
+            : expiry.formatted(date: .abbreviated, time: .omitted)
+        let subject = compact ? "Key" : "Grok key"
+        return subject + (expiry <= now ? " expired " : " expires ") + date
+    }
+
+    var grokExtraUsageText: String? {
+        grokExtraUsageCredits.map { "Extra Usage Credits · " + $0.formatted(.currency(code: "USD")) }
+    }
+}
+
 public extension Provider {
     var accountDisplayName: String { self == .anthropic ? "Claude" : displayName }
 }

@@ -199,6 +199,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
     public let limits: [UsageLimit]
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
+    public let credentialExpiresAt: Date?
     /// Whether the provider lists a cyber access program for this login; nil when the read failed or said nothing.
     public let cyberAccess: Bool?
     public let codexAgentPromptStatus: CodexAgentPromptStatus?
@@ -218,6 +219,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         limits: [UsageLimit],
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
+        credentialExpiresAt: Date? = nil,
         cyberAccess: Bool? = nil,
         codexAgentPromptStatus: CodexAgentPromptStatus? = nil,
         status: UsageStatus? = nil,
@@ -235,6 +237,7 @@ public struct ProviderConnectorReport: Equatable, Sendable {
         self.limits = limits
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
+        self.credentialExpiresAt = credentialExpiresAt
         self.cyberAccess = cyberAccess
         self.codexAgentPromptStatus = codexAgentPromptStatus
         self.status = status ?? UsageSnapshot(generatedAt: generatedAt, limits: limits).aggregateStatus

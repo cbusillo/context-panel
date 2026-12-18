@@ -95,6 +95,8 @@ public extension AccountOverview.Account {
         if let runOut = earliestRunOut(now: now) {
             parts.append("at this pace \(runOut.window.label) runs out around \(AccountPaceText.approximately(runOut.date, now: now)), before its reset")
         }
+        if let notice = grokKeyNotice(now: now), notice != stateText { parts.append(notice) }
+        if let credits = grokExtraUsageText { parts.append(credits) }
         if isNext { parts.append("use next") }
         return parts.joined(separator: ", ")
     }

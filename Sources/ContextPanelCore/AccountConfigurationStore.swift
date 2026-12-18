@@ -4,6 +4,7 @@ public enum AccountConnectorKind: String, Codable, Equatable, Sendable {
     case codexRateLimits
     case googleAntigravityQuota
     case claudeOAuthUsage
+    case grokWeeklyUsage
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -15,6 +16,8 @@ public enum AccountConnectorKind: String, Codable, Equatable, Sendable {
             self = .googleAntigravityQuota
         case "claudeLocalStatus", Self.claudeOAuthUsage.rawValue:
             self = .claudeOAuthUsage
+        case Self.grokWeeklyUsage.rawValue:
+            self = .grokWeeklyUsage
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -83,7 +86,7 @@ public struct LocalProviderAccountConfiguration: Codable, Equatable, Identifiabl
             if codexQuotaPath != nil { return nil }
             guard let authPath, !authPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return authPath
-        case .googleAntigravityQuota:
+        case .googleAntigravityQuota, .grokWeeklyUsage:
             return nil
         case .claudeOAuthUsage:
             return nil
@@ -100,7 +103,7 @@ public extension LocalProviderAccountConfiguration {
             }
             guard let authPath = effectiveAuthPath else { return [] }
             return Self.localAccountIDs(provider: provider, path: authPath)
-        case .googleAntigravityQuota:
+        case .googleAntigravityQuota, .grokWeeklyUsage:
             return [ConnectorRedactor.localAccountID(provider: provider, stableID: id)]
         case .claudeOAuthUsage:
             return [ConnectorRedactor.localAccountID(provider: provider, stableID: id)]
@@ -572,6 +575,8 @@ public enum AccountConnectorFactory {
                     identityResolver: identityResolver,
                     accountStore: identityResolver == nil ? nil : googleAntigravityAccountStore ?? .standard()
                 )
+            case .grokWeeklyUsage:
+                return GrokWeeklyUsageConnector(account: account, credentialStore: credentialStore ?? ProviderCredentialStore())
             case .claudeOAuthUsage:
                 let effectiveCredentialStore: any ProviderCredentialStoring = credentialStore ?? ProviderCredentialStore()
                 return ClaudeOAuthUsageConnector(

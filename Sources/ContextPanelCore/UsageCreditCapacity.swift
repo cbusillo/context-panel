@@ -27,7 +27,7 @@ public struct UsageCreditCapacity: Codable, Equatable, Sendable {
             .sorted { $0.savedAt < $1.savedAt }
         var result: [String: Self] = [:]
         for report in stored.reports {
-            guard report.status != .failure, let credits = report.usageCredits,
+            guard report.provider != .grok, report.status != .failure, let credits = report.usageCredits,
                   !credits.unlimited, let balance = credits.balance else { continue }
             let id = UnusedCapacityHistory.reportID(report, in: stored, resolve: resolve)
             var previous: (balance: Double, date: Date, spending: Bool)?

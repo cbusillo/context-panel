@@ -4,6 +4,7 @@ import Foundation
 /// Mac app, widgets, iPhone, Watch, TV and the agent snapshot. A surface may show less,
 /// never different words or numbers for the same thing.
 public enum AccountTerms {
+    public static let replaceGrokKey = "Replace the Grok key"
     /// Expand the AGY bridge's historical abbreviation, including already saved readings.
     public static func modelName(_ label: String?, provider: Provider) -> String? {
         guard provider == .google, let label else { return label }
@@ -543,7 +544,7 @@ public enum AccountTextSize {
 public enum AccountColorToken: String, CaseIterable, Sendable {
     case surface, card, primary, secondary, tertiary, line, track
     case fill, available, low, critical, saved, banked, next
-    case openAI, anthropic, google, openAISurface, anthropicSurface, googleSurface, actionFill, actionText, watchSurface, destructiveFill
+    case openAI, anthropic, google, grok, openAISurface, anthropicSurface, googleSurface, grokSurface, actionFill, actionText, watchSurface, destructiveFill
 
     public func rgb(dark: Bool) -> (red: Double, green: Double, blue: Double) {
         let pair: ((Double, Double, Double), (Double, Double, Double)) = switch self {
@@ -562,17 +563,19 @@ public enum AccountColorToken: String, CaseIterable, Sendable {
         case .saved: ((76, 90, 108), (169, 183, 201))
         case .banked: ((10, 122, 160), (92, 205, 236))
         case .next: ((36, 99, 209), (120, 169, 255))
-        // Provider identity (Horizon): teal OpenAI, ochre Claude, violet Google. Used for the provider's
+        // Provider identity (Horizon): teal OpenAI, ochre Claude, violet Google, slate Grok. Used for the provider's
         // name, its group tint and its horizon fill; never for status. Each is a text colour at 4.5:1 or
         // better on `surface`, `card` and every provider surface.
         case .openAI: ((12, 112, 98), (60, 196, 174))
         case .anthropic: ((150, 88, 20), (227, 166, 92))
         case .google: ((106, 75, 214), (184, 168, 255))
+        case .grok: ((51, 65, 85), (194, 208, 227))
         // A "use next" card's calm surface, tinted with its provider's hue so providers tell apart at a glance.
         // `primary`, `secondary` and every provider hue stay at 4.5:1 or better on each (tested).
         case .openAISurface: ((225, 243, 238), (22, 56, 52))
         case .anthropicSurface: ((250, 236, 220), (62, 45, 26))
         case .googleSurface: ((238, 234, 253), (46, 40, 80))
+        case .grokSurface: ((245, 245, 246), (36, 43, 49))
         case .destructiveFill: ((170, 35, 30), (157, 45, 40))
         case .actionFill: ((36, 99, 209), (40, 88, 171))
         case .actionText: ((255, 255, 255), (255, 255, 255))
@@ -593,6 +596,7 @@ public enum AccountColorToken: String, CaseIterable, Sendable {
 public extension AccountOverview.Account {
     /// The state word for this account: "Not updating" when a read failed and nothing was ever saved.
     var stateText: String {
+        if needsGrokKeyReplacement, state == .unavailable { return AccountTerms.replaceGrokKey }
         if isCodexSignInExpired, state == .unavailable { return AccountTerms.codexSignInExpired }
         return state == .unavailable && windows.isEmpty ? AccountTerms.notUpdating : state.displayText
     }
@@ -636,6 +640,7 @@ public extension Provider {
         case .openAI: .openAI
         case .anthropic: .anthropic
         case .google: .google
+        case .grok: .grok
         }
     }
 
@@ -645,6 +650,7 @@ public extension Provider {
         case .openAI: .openAISurface
         case .anthropic: .anthropicSurface
         case .google: .googleSurface
+        case .grok: .grokSurface
         }
     }
 }

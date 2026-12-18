@@ -694,6 +694,7 @@ extension Provider {
         case .openAI: "codex"
         case .anthropic: "claude"
         case .google: "gemini"
+        case .grok: "grok"
         }
     }
 }

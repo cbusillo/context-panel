@@ -1296,7 +1296,7 @@ public struct CompanionSyncPublisher: Sendable {
             maximumAge: SnapshotFreshness.appMaximumAge), now: now).document?.launchEvidence
         let local = makeDocument(storedSnapshot: storedSnapshot, publishedAt: now,
             observedBurnRates: observedBurnRates, removalUserScope: cached?.cloudKitUserScope,
-            accountBurnRates: accountBurnRates, launchEvidence: savedEvidence ?? UseNextEvidence())
+            accountBurnRates: accountBurnRates, launchEvidence: savedEvidence ?? UseNextEvidence(), localPresentation: true)
         return local.mergingForRemotePublish(existing: cached, now: now)
     }
 
@@ -1306,29 +1306,36 @@ public struct CompanionSyncPublisher: Sendable {
         observedBurnRates: [String: ObservedBurnRate],
         removalUserScope: CompanionCloudKitUserScope? = nil,
         accountBurnRates: [String: [String: ObservedBurnRate]] = [:],
-        launchEvidence suppliedEvidence: UseNextEvidence? = nil
+        launchEvidence suppliedEvidence: UseNextEvidence? = nil,
+        localPresentation: Bool = false
     ) -> CompanionSyncDocument {
+        // Older companion apps decode the provider enum strictly. Grok is a Mac account.
         let scopedReports = storedSnapshot.reports.filter { report in
+            guard localPresentation || report.provider != .grok else { return false }
             guard let bound = report.sharedAccountIdentity?.userScope, let removalUserScope else { return true }
             return bound == removalUserScope
         }
         let rejected = Set(storedSnapshot.reports.filter { !scopedReports.contains($0) }.map { $0.provider.rawValue + ":" + $0.accountID })
         let storedSnapshot = StoredUsageSnapshot(savedAt: storedSnapshot.savedAt,
             snapshot: UsageSnapshot(generatedAt: storedSnapshot.snapshot.generatedAt,
-                limits: storedSnapshot.snapshot.limits.filter { !rejected.contains($0.provider.rawValue + ":" + $0.accountID) }),
+                limits: storedSnapshot.snapshot.limits.filter {
+                    (localPresentation || $0.provider != .grok) && !rejected.contains($0.provider.rawValue + ":" + $0.accountID)
+                }),
             reports: scopedReports, promptCacheObservations: storedSnapshot.promptCacheObservations)
-        let configuration = accountConfigurationURL.flatMap { url in
+        var configuration = accountConfigurationURL.flatMap { url in
             (try? Data(contentsOf: url)).flatMap {
                 try? JSONDecoder.contextPanelISO8601.decode(AccountConfigurationDocument.self, from: $0)
             }
         }
+        if !localPresentation { configuration?.accounts.removeAll { $0.provider == .grok } }
         let launchEvidence = suppliedEvidence ?? accountConfigurationURL.map { url in
             let root = url.deletingLastPathComponent()
             let history = JSONSnapshotStore(rootDirectory: root.appending(path: "Snapshots")).loadHistory(
                 query: SnapshotStoreQuery(since: min(publishedAt, storedSnapshot.snapshot.generatedAt).addingTimeInterval(-LaunchReceiptStore.lookback), limit: 2_000))
             return UseNextEvidence.make(stored: storedSnapshot, history: history,
                 configuration: configuration?.accounts ?? [], publisherID: configuration?.publisherID,
-                receipts: LaunchReceiptStore.load(rootDirectory: root, now: publishedAt), shared: true,
+                receipts: LaunchReceiptStore.load(rootDirectory: root, now: publishedAt)
+                    .filter { localPresentation || $0.provider != .grok }, shared: true,
                 enteredCreditExpiries: configuration?.enteredUsageCreditExpiries ?? [:])
         }
         let snapshot = CompanionSnapshot(storedSnapshot: storedSnapshot, publishedAt: publishedAt,
@@ -1482,6 +1489,8 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
     public let status: UsageStatus
     public let accessState: ProviderAccessState
     public let resetCredits: ProviderResetCreditSummary?
+    public let grokUsageCredits: ProviderUsageCreditSummary?
+    public let grokKeyExpiresAt: Date?
     public let cyberAccess: Bool?
     public let codexAgentPromptStatus: CodexAgentPromptStatus?
     public let sharedAccountIdentity: SharedProviderAccountIdentity?
@@ -1495,6 +1504,8 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         case status
         case accessState
         case resetCredits
+        case grokUsageCredits
+        case grokKeyExpiresAt
         case cyberAccess
         case codexAgentPromptStatus
         case sharedAccountIdentity
@@ -1513,6 +1524,8 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         status = report.status
         accessState = report.accessState.retainingCurrentProviderObservation(for: report.status)
         resetCredits = report.resetCredits
+        grokUsageCredits = provider == .grok ? report.usageCredits : nil
+        grokKeyExpiresAt = provider == .grok ? report.credentialExpiresAt : nil
         cyberAccess = report.cyberAccess
         codexAgentPromptStatus = report.codexAgentPromptStatus
         sharedAccountIdentity = report.sharedAccountIdentity?.bound(toLocalAccountID: nil)
@@ -1529,6 +1542,8 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
         accessState = try container.decodeIfPresent(ProviderAccessState.self, forKey: .accessState)?
             .retainingCurrentProviderObservation(for: status) ?? .unknown
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
+        grokUsageCredits = try container.decodeIfPresent(ProviderUsageCreditSummary.self, forKey: .grokUsageCredits)
+        grokKeyExpiresAt = try container.decodeIfPresent(Date.self, forKey: .grokKeyExpiresAt)
         cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
         codexAgentPromptStatus = try? container.decode(CodexAgentPromptStatus.self, forKey: .codexAgentPromptStatus)
         let decodedIdentity = try? container.decode(SharedProviderAccountIdentity.self, forKey: .sharedAccountIdentity)
@@ -1545,6 +1560,8 @@ public struct CompanionProviderStatus: Codable, Equatable, Sendable {
             accountName: accountName,
             generatedAt: generatedAt,
             resetCredits: resetCredits,
+            usageCredits: grokUsageCredits,
+            credentialExpiresAt: grokKeyExpiresAt,
             cyberAccess: cyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
@@ -1785,7 +1802,7 @@ private struct ProviderAccountKey: Hashable, Sendable {
 
 private enum CompanionAccountIdentity {
     static func id(provider: Provider, accountID: String, configuredAccountID: String?) -> String {
-        if SharedProviderAccountIdentity.isSharedAccountID(accountID, provider: provider) { return accountID }
+        if provider == .grok || SharedProviderAccountIdentity.isSharedAccountID(accountID, provider: provider) { return accountID }
         let stableID = "companion:" + ProviderAccountIdentity.unique(
             accountID: accountID,
             configuredAccountID: configuredAccountID

@@ -94,6 +94,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
     public let generatedAt: Date
     public let resetCredits: ProviderResetCreditSummary?
     public let usageCredits: ProviderUsageCreditSummary?
+    public let credentialExpiresAt: Date?
     public let cyberAccess: Bool?
     public let codexAgentPromptStatus: CodexAgentPromptStatus?
     public let status: UsageStatus
@@ -111,6 +112,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         case generatedAt
         case resetCredits
         case usageCredits
+        case credentialExpiresAt
         case cyberAccess
         case codexAgentPromptStatus
         case status
@@ -129,6 +131,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         generatedAt: Date,
         resetCredits: ProviderResetCreditSummary? = nil,
         usageCredits: ProviderUsageCreditSummary? = nil,
+        credentialExpiresAt: Date? = nil,
         cyberAccess: Bool? = nil,
         codexAgentPromptStatus: CodexAgentPromptStatus? = nil,
         status: UsageStatus,
@@ -145,6 +148,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         self.generatedAt = generatedAt
         self.resetCredits = resetCredits
         self.usageCredits = usageCredits
+        self.credentialExpiresAt = credentialExpiresAt
         self.cyberAccess = cyberAccess
         self.codexAgentPromptStatus = codexAgentPromptStatus
         self.status = status
@@ -164,6 +168,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
         generatedAt = try container.decode(Date.self, forKey: .generatedAt)
         resetCredits = try container.decodeIfPresent(ProviderResetCreditSummary.self, forKey: .resetCredits)
         usageCredits = try container.decodeIfPresent(ProviderUsageCreditSummary.self, forKey: .usageCredits)
+        credentialExpiresAt = try container.decodeIfPresent(Date.self, forKey: .credentialExpiresAt)
         cyberAccess = try container.decodeIfPresent(Bool.self, forKey: .cyberAccess)
         codexAgentPromptStatus = try? container.decode(CodexAgentPromptStatus.self, forKey: .codexAgentPromptStatus)
         status = try container.decode(UsageStatus.self, forKey: .status)
@@ -187,6 +192,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: report.generatedAt,
             resetCredits: report.resetCredits,
             usageCredits: report.usageCredits,
+            credentialExpiresAt: report.credentialExpiresAt,
             cyberAccess: report.cyberAccess,
             codexAgentPromptStatus: report.codexAgentPromptStatus,
             status: report.status,
@@ -207,6 +213,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            credentialExpiresAt: credentialExpiresAt,
             cyberAccess: cyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: replacementStatus,
@@ -227,6 +234,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            credentialExpiresAt: credentialExpiresAt,
             cyberAccess: cyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
@@ -247,6 +255,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: replacementUsageCredits,
+            credentialExpiresAt: credentialExpiresAt,
             cyberAccess: cyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
@@ -267,6 +276,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: resetCredits,
             usageCredits: usageCredits,
+            credentialExpiresAt: credentialExpiresAt,
             cyberAccess: replacementCyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
@@ -287,6 +297,7 @@ public struct StoredProviderReport: Codable, Equatable, Sendable {
             generatedAt: generatedAt,
             resetCredits: replacementResetCredits,
             usageCredits: usageCredits,
+            credentialExpiresAt: credentialExpiresAt,
             cyberAccess: cyberAccess,
             codexAgentPromptStatus: codexAgentPromptStatus,
             status: status,
@@ -441,7 +452,7 @@ private extension Provider {
         switch self {
         case .anthropic:
             "Claude"
-        case .openAI, .google:
+        case .openAI, .google, .grok:
             displayName
         }
     }
@@ -506,6 +517,7 @@ public extension StoredProviderReport {
     }
 
     var userFacingErrorMessage: String? {
+        if provider == .grok, accessState.kind == .signInRejected { return AccountTerms.replaceGrokKey }
         if provider == .openAI, accessState.kind == .signInExpired {
             let name = ConnectorRedactor.safeErrorDescription(accountName, preservingTypedEmail: true)
             return AccountTerms.codexSignInInstructions(account: name.isEmpty ? "this account" : name)

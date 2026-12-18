@@ -491,7 +491,7 @@ public extension UsageLimit {
         case .openAI:
             guard !isOpenAIAdditionalModelLimit else { return nil }
             return window == .daily || window == .availability ? nil : window
-        case .anthropic:
+        case .anthropic, .grok:
             return window == .daily || window == .availability ? nil : window
         case .google:
             if window == .availability, !isGoogleAntigravityGeminiAvailability {
