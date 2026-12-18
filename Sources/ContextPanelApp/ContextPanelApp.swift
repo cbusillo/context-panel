@@ -1518,7 +1518,7 @@ private struct GrokKeyFields: View {
     var body: some View {
         SecureField("Grok Build key", text: $key).textFieldStyle(.roundedBorder)
         DatePicker("Key expires", selection: $expiry, in: Date()..., displayedComponents: .date)
-        Text("Use the expiration date shown for the key on grok.com.").font(.caption).foregroundStyle(.secondary)
+        Text("Choose the future expiration date shown for the key on grok.com.").font(.caption).foregroundStyle(.secondary)
     }
 }
 
@@ -2454,8 +2454,12 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         Task { @MainActor in
             defer { isRemovingAccount = false }
             do {
-                let scope = await CompanionCloudKitSyncStoreFactory.make().currentUserScope()
-                guard let document = try await store.removeAccount(id: accountID, storedSnapshot: SnapshotRefreshStores.appDefault().primary.loadCurrent().snapshot, userScope: scope) else {
+                let scope = accounts.first { $0.id == accountID }?.provider == .grok
+                    ? nil : await CompanionCloudKitSyncStoreFactory.make().currentUserScope()
+                let snapshot = SnapshotRefreshStores.appDefault().primary.loadCurrent().snapshot
+                guard let document = try await store.removeAccount(id: accountID, storedSnapshot: snapshot,
+                    userScope: scope, deleteGrokCredential: { [credentialStore] in try credentialStore.delete(accountID: $0) }
+                ) else {
                     errorMessage = "Another refresh is running. Try removing the account again in a moment."
                     return
                 }
@@ -3254,7 +3258,9 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             return oauthCredentialAccountIDs(for: account).contains { accountID in
                 (try? credentialStore.load(accountID: accountID)) != nil
             }
-        case .codexRateLimits, .grokWeeklyUsage:
+        case .grokWeeklyUsage:
+            return (try? credentialStore.contains(accountID: account.id)) == true
+        case .codexRateLimits:
             return (try? credentialStore.load(accountID: account.id)) != nil
         }
     }
@@ -4242,6 +4248,7 @@ private struct ReconnectAccountRow: View {
     let storedSnapshot: StoredUsageSnapshot?
     let refreshSummary: SettingsAccountRefreshSummary?
     let onRefresh: () -> Void
+    @State private var showsGrokKey = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -4267,6 +4274,13 @@ private struct ReconnectAccountRow: View {
         .padding(10)
         .background(CPTheme.surface2)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .sheet(isPresented: $showsGrokKey) {
+            GrokKeySheet { credential in
+                guard settingsModel.saveGrokCredential(credential, account: account) else { return false }
+                onRefresh()
+                return true
+            }
+        }
     }
 
     @ViewBuilder
@@ -4274,6 +4288,11 @@ private struct ReconnectAccountRow: View {
         if attentionReport?.hasProviderConfigurationFailure == true {
             Button("Refresh") { onRefresh() }
                 .buttonStyle(.bordered)
+        } else if account.connectorKind == .grokWeeklyUsage,
+                  settingsModel.needsAuthorization(account) || attentionReport?.accessState.kind == .signInRejected {
+            let needsKey = settingsModel.needsAuthorization(account)
+            Button(needsKey ? "Add Grok key" : AccountTerms.replaceGrokKey) { showsGrokKey = true }
+                .buttonStyle(.borderedProminent)
         } else if settingsModel.canAuthorizeAuthFile(for: account), shouldOfferAuthFileReconnect {
             Button("Reconnect") {
                 settingsModel.authorizeAuthFile(for: account, onVerified: onRefresh)
@@ -4305,13 +4324,14 @@ private struct ReconnectAccountRow: View {
     }
 
     private var statusText: String {
+        if account.connectorKind == .grokWeeklyUsage {
+            if settingsModel.needsAuthorization(account) { return "Add a Grok Build key to read usage." }
+            return attentionReport?.userFacingErrorMessage ?? "Manage the Grok key in Settings."
+        }
         if settingsModel.needsAuthorization(account) {
             return account.connectorKind == .googleAntigravityQuota
                 ? "Set up Antigravity usage once to see it here."
                 : "Account access is missing."
-        }
-        if account.connectorKind == .grokWeeklyUsage {
-            return attentionReport?.userFacingErrorMessage ?? "Manage the Grok key in Settings."
         }
         if settingsModel.hasLegacyAuthorization(account) { return "File access needs to be refreshed." }
         if account.connectorKind == .codexRateLimits, refreshSummary?.status == .failure {

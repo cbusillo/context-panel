@@ -17,7 +17,7 @@ private let account = LocalProviderAccountConfiguration(
     let limit = try #require(result.snapshot.limits.only)
     let report = try #require(result.reports.only)
     #expect(limit.mainLimitWindow == .weekly)
-    #expect(limit.usageRatio == 0.0106)
+    #expect(limit.usageRatio == 0.01)
     let reset = try #require(limit.resetsAt)
     #expect(abs(reset.timeIntervalSince1970 - 1_800_518_400.736) < 0.000_001)
     #expect(report.usageCredits?.balance == 12.50)
@@ -33,7 +33,7 @@ private let account = LocalProviderAccountConfiguration(
     let persisted = try JSONDecoder().decode(StoredProviderReport.self, from: JSONEncoder().encode(StoredProviderReport(report: report)))
     let snapshot = WidgetSnapshot(state: .ready, generatedAt: now, limits: [limit], reports: [persisted], status: .healthy, message: "")
     let widgetAccount = try #require(snapshot.accountOverview(now: now, widgetsOnly: true).widgetPicks.only?.account)
-    #expect(widgetAccount.longWindow?.remainingFraction == 1 - 0.0106)
+    #expect(widgetAccount.longWindow?.remainingFraction == 0.99)
     #expect(widgetAccount.grokExtraUsageCredits == 12.50)
     #expect(widgetAccount.grokKeyNotice(now: now.addingTimeInterval(-1)) == nil)
     #expect(widgetAccount.grokKeyNotice(now: now)?.contains(expiry.formatted(date: .abbreviated, time: .omitted)) == true)
@@ -104,6 +104,27 @@ private let account = LocalProviderAccountConfiguration(
     #expect(exported.snapshot.limits.isEmpty)
     #expect(exported.snapshot.providerStatuses.isEmpty)
     #expect(exported.accountDisplayMetadata?.isEmpty == true)
+}
+
+@Test func removingGrokKeepsMembershipIfKeychainRejectsDeletion() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
+    let lock = SnapshotRefreshLock(lockURL: root.appending(path: "refresh.lock"))
+    try store.save(AccountConfigurationDocument(updatedAt: now, accounts: [account]))
+
+    await #expect(throws: CocoaError.self) {
+        _ = try await store.removeAccount(id: account.id, lock: lock, now: now) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        }
+    }
+    #expect(store.load(now: now).document.accounts == [account])
+
+    let result = try await store.removeAccount(id: account.id, lock: lock, now: now) { id in
+        #expect(id == account.id)
+    }
+    #expect(result?.accounts.isEmpty == true)
 }
 
 private func grokConnector(_ http: GrokTestHTTP) -> GrokWeeklyUsageConnector {

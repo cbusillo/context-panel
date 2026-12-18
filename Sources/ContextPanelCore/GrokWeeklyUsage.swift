@@ -62,9 +62,10 @@ public struct GrokWeeklyUsageConnector: ProviderConnector {
             }
 
             let includedExhausted = usage.usagePercent >= 100 || !usage.hasAvailableUsage || usage.wouldRefuseSend
+            let used = Int(min(usage.usagePercent.rounded(), includedExhausted ? 100 : 99))
             let limit = UsageLimit(provider: provider, accountID: accountID, configuredAccountID: account.id,
                 accountName: name, label: "Grok weekly pool", windowLabel: "Weekly", unit: .percent,
-                used: Int((min(usage.usagePercent, 100) * 100).rounded()), limit: 10_000, resetsAt: reset,
+                used: used, limit: 100, resetsAt: reset,
                 lastUpdatedAt: now, confidence: .observed, statusOverride: includedExhausted ? .limited : nil)
             let balance = usage.prepaidAvailableCents.map { Double($0) / 100 }
             let credits = balance.map { ProviderUsageCreditSummary(hasCredits: $0 > 0, unlimited: false, balance: $0) }

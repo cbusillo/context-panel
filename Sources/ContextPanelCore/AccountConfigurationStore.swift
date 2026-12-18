@@ -282,10 +282,11 @@ public struct AccountConfigurationStore: Sendable {
         try data.write(to: configurationURL, options: [.atomic])
     }
 
-    /// Removes panel membership only. No credential store, bookmark store or provider home is accessed.
+    /// Removes panel membership and lets the app delete an app-owned Grok key under the refresh lock.
     public func removeAccount(
         id: String, lock: SnapshotRefreshLock = .appDefault(), now: Date = Date(),
-        storedSnapshot: StoredUsageSnapshot? = nil, userScope: CompanionCloudKitUserScope? = nil
+        storedSnapshot: StoredUsageSnapshot? = nil, userScope: CompanionCloudKitUserScope? = nil,
+        deleteGrokCredential: (@Sendable (String) throws -> Void)? = nil
     ) async throws -> AccountConfigurationDocument? {
         try await lock.withLock {
             let result = load(now: now)
@@ -321,6 +322,7 @@ public struct AccountConfigurationStore: Sendable {
             document.accounts.removeAll { $0.id == id }
             if !document.removedAccountIDs.contains(id) { document.removedAccountIDs.append(id) }
             document.updatedAt = now
+            if account.connectorKind == .grokWeeklyUsage { try deleteGrokCredential?(id) }
             try save(document)
             return document
         }

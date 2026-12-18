@@ -366,7 +366,7 @@ struct AccountGlanceWidget: View {
         let next = overview.useNext(provider: provider)?.id == account.id
         return HStack(alignment: .center, spacing: 5) {
             VStack(alignment: .leading, spacing: 0) {
-                let notice = account.grokKeyNotice(now: now)
+                let notice = account.grokKeyNotice(now: now, compact: true)
                 Text(notice ?? account.metadata.label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     .foregroundStyle(notice == nil ? palette.primary : palette.bad)
                 // "next" (or a quiet "use last") leads the second line so the name keeps the first line.

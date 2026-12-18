@@ -464,10 +464,11 @@ changed or copied by the integration.
 
 ### Grok Weekly Pool Connector
 
-In Settings, add a Grok account, enter a Grok Build key with CLI and SDK sign-in
+In Mac Settings, add a Grok account, enter a Grok Build key with CLI and SDK sign-in
 permission, and select the expiry date shown for the key. Context Panel stores
 the key and its expiry in Keychain so the app and the background refresh agent
-can use it. Use **Replace the Grok key** on the account to update both.
+can use it. Use **Replace the Grok key** on the account to update both. Removing
+the account deletes its key from Context Panel’s Keychain store.
 
 The connector exchanges the key at `api2.cursor.sh/auth/exchange_user_api_key`
 and reads the shared chat and Build weekly pool from `GetSandUsageStatus`.
