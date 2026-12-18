@@ -162,13 +162,14 @@ struct AccountGlanceWidget: View {
                           overview: AccountOverview, isNext: Bool) -> some View {
         let horizon = account.horizon(now: now)
         let provider = account.metadata.provider
+        let state = rowState(account, horizon: horizon)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(palette.provider(provider)).lineLimit(1).layoutPriority(1)
-                if tight, !account.needsGrokKeyReplacement {
-                    if !horizon.isCurrent || account.state == .limited {
-                        Text(account.stateText).foregroundStyle(palette.secondary)
+                if tight {
+                    if let state, !horizon.isCurrent || account.state == .limited {
+                        Text(state).foregroundStyle(palette.secondary)
                             .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1)
                     } else if provider != .grok {
                         Text(account.metadata.label).foregroundStyle(palette.secondary)
@@ -177,7 +178,8 @@ struct AccountGlanceWidget: View {
                 }
                 Spacer(minLength: 2)
                 Text(weekPercent(horizon, account: account)).font(.system(size: 12, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(tight && !horizon.isCurrent ? palette.secondary : palette.primary).layoutPriority(1)
+                    .foregroundStyle((tight || provider == .grok) && !horizon.isCurrent ? palette.secondary : palette.primary)
+                    .layoutPriority(1)
             }
             if provider == .grok {
                 if horizon.isCurrent, let reset = horizon.window.flatMap({ AccountTerms.reset($0, now: now) }) {
@@ -189,8 +191,8 @@ struct AccountGlanceWidget: View {
                     Text(notice).font(.system(size: AccountTextSize.glanceMinimum))
                         .foregroundStyle(keyNoticeColor(account)).lineLimit(1)
                 }
-                if !tight, !horizon.isCurrent, !account.needsGrokKeyReplacement {
-                    Text(account.stateText).font(.system(size: AccountTextSize.glanceMinimum))
+                if !tight, !horizon.isCurrent, let state {
+                    Text(state).font(.system(size: AccountTextSize.glanceMinimum))
                         .foregroundStyle(palette.secondary).lineLimit(1)
                 }
             } else if !tight {
@@ -198,7 +200,7 @@ struct AccountGlanceWidget: View {
                      + account.metadata.label)
                     .font(.system(size: 11.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
             }
-            if roomy {
+            if roomy, !account.needsGrokKeyReplacement {
                 horizonView(account, horizon, in: overview).frame(height: 9).padding(.top, 2)
                 if isNext || !overview.widgetShowsOnlySavedUsage {
                     Text(isNext || horizon.runsOutBeforeReset ? AccountTerms.outcomeShort(account, horizon, now: now)
@@ -394,9 +396,11 @@ struct AccountGlanceWidget: View {
                 .frame(minWidth: 30, alignment: .trailing)
             horizonView(account, horizon, in: overview).frame(width: 50, height: 13)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(AccountTerms.outcomeShort(account, horizon, now: now))
-                    .font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
-                    .foregroundStyle(outcomeColor(account, horizon))
+                if !account.needsGrokKeyReplacement {
+                    Text(AccountTerms.outcomeShort(account, horizon, now: now))
+                        .font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
+                        .foregroundStyle(outcomeColor(account, horizon))
+                }
                 if horizon.isCurrent, let reset = horizon.window.flatMap({ AccountTerms.reset($0, now: now) }) {
                     ViewThatFits(in: .horizontal) {
                         Text(AccountTerms.resets + " " + reset)
@@ -419,7 +423,11 @@ struct AccountGlanceWidget: View {
     private func secondaryLine(_ account: AccountOverview.Account, horizon: AccountHorizon, next: Bool, showsTiming: Bool) -> some View {
         var facts: [String] = []
         if !horizon.isCurrent {
-            facts.append(showsTiming ? AccountTerms.accountTiming(account, now: now) : account.stateText)
+            if account.needsGrokKeyReplacement {
+                if let state = rowState(account, horizon: horizon) { facts.append(state) }
+            } else {
+                facts.append(showsTiming ? AccountTerms.accountTiming(account, now: now) : account.stateText)
+            }
         } else if let short = account.shortWindow, short.remainingFraction != nil {
             facts.append(AccountTerms.fiveHour + " " + (showsTiming ? AccountNumbers.window(short) : AccountTerms.windowReading(short)))
             if showsTiming { facts.append(AccountTerms.refill(short, now: now)) }
@@ -431,6 +439,13 @@ struct AccountGlanceWidget: View {
         let rest = Text((tag == nil || facts.isEmpty ? "" : " · ") + facts.joined(separator: " · ")).foregroundStyle(palette.secondary)
         return (tag.map { $0 + rest } ?? rest)
             .font(.system(size: AccountTextSize.glanceMinimum)).monospacedDigit().lineLimit(1)
+    }
+
+    private func rowState(_ account: AccountOverview.Account, horizon: AccountHorizon) -> String? {
+        if account.needsGrokKeyReplacement {
+            return horizon.window?.remainingFraction == nil ? nil : AccountCapacityState.stale.displayText
+        }
+        return account.stateText
     }
 
     private func keyNoticeColor(_ account: AccountOverview.Account) -> Color {
