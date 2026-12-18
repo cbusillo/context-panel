@@ -19,6 +19,7 @@ PIXEL_DIFF_POLICY = "advisory-only"
 CANONICAL_CELL_ORDER = ("baseline", "stress")
 FIXTURE_IDS = (
     "healthy",
+    "grok-weekly",
     "reset-visible",
     "cache-visible",
     "stale",

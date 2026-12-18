@@ -462,6 +462,27 @@ Restart existing sessions after removal. Context Panel's separate
 Forget action deletes only its sanitized snapshot. No login file is read,
 changed or copied by the integration.
 
+### Grok Weekly Pool Connector
+
+In Mac Settings, add a Grok account, enter a Grok Build key with CLI and SDK sign-in
+permission, and select the expiry date shown for the key. Context Panel stores
+the key and its expiry in Keychain so the app and the background refresh agent
+can use it. Use **Replace the Grok key** on the account to update both. Removing
+the account deletes its key from Context Panel’s Keychain store.
+
+The connector exchanges the key at `api2.cursor.sh/auth/exchange_user_api_key`
+and reads the shared chat and Build weekly pool from `GetSandUsageStatus`.
+The app and widget use the weekly usage percentage, reset and availability.
+Extra Usage Credits show the reported prepaid balance separately.
+The usage endpoint is unofficial. Refresh failures preserve the last usage
+reading with a saved status. A rejected exchange asks for a replacement key.
+The account starts showing the key’s expiry date two weeks in advance.
+
+A live exchange on December 17, 2026 issued access and refresh tokens with the
+same expiration about one hour after issuance. The key's own expiry is months
+later. The connector keeps only the key and exchanges it when reading usage.
+See [the live evidence](https://github.com/cbusillo/context-panel/issues/1279#issuecomment-7827153052).
+
 ### Claude Subscription Connector
 
 Claude subscription pressure should use a Context Panel-owned Claude OAuth

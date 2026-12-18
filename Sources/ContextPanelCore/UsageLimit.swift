@@ -4,6 +4,7 @@ public enum Provider: String, CaseIterable, Codable, Equatable, Identifiable, Se
     case openAI = "openai"
     case anthropic
     case google
+    case grok
 
     public var id: String { rawValue }
 
@@ -15,6 +16,8 @@ public enum Provider: String, CaseIterable, Codable, Equatable, Identifiable, Se
             "Anthropic"
         case .google:
             "Google"
+        case .grok:
+            "Grok"
         }
     }
 
@@ -26,6 +29,8 @@ public enum Provider: String, CaseIterable, Codable, Equatable, Identifiable, Se
             "ANT"
         case .google:
             "GOO"
+        case .grok:
+            "GRK"
         }
     }
 }

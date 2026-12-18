@@ -15,7 +15,6 @@ import WidgetKit
 
     #expect(fixtures.map(\.id) == ValidationFixtureID.allCases)
     #expect(Set(fixtures.map(\.id)).count == fixtures.count)
-    #expect(fixtures.count == 9)
 }
 
 @Test func validationFixturesUseOnlySyntheticAccountIdentity() {

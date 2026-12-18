@@ -2,6 +2,7 @@ import Foundation
 
 public enum ValidationFixtureID: String, CaseIterable, Codable, Identifiable, Sendable {
     case healthy
+    case grokWeekly = "grok-weekly"
     case resetVisible = "reset-visible"
     case cacheVisible = "cache-visible"
     case stale
@@ -35,6 +36,7 @@ public enum ValidationFixtureProvider: String, Codable, Sendable {
     case openAI = "openai"
     case anthropic
     case google
+    case grok
 }
 
 public enum ValidationFixtureConfidence: String, Codable, Sendable {
@@ -141,6 +143,7 @@ public enum ValidationFixtureCatalog {
 
     public static let all: [ValidationFixture] = [
         healthy,
+        grokWeekly,
         resetVisible,
         cacheVisible,
         stale,
@@ -164,6 +167,19 @@ public enum ValidationFixtureCatalog {
         status: .healthy,
         message: "All sample providers are available.",
         limits: standardLimits
+    )
+
+    private static let grokWeekly = ValidationFixture(
+        id: .grokWeekly,
+        title: "Grok weekly pool",
+        purpose: "Four providers with a Grok key warning and separate prepaid credits.",
+        snapshotState: .ready,
+        generatedAge: 75,
+        status: .healthy,
+        message: "All sample providers are available.",
+        limits: standardLimits + [
+            limit(.grok, "sample-grok", "Sample Grok", "Grok weekly pool", "Weekly", 24, 4.3 * day),
+        ]
     )
 
     private static let resetVisible = ValidationFixture(

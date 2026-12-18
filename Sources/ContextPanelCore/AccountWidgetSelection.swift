@@ -26,7 +26,8 @@ public extension AccountOverview {
             let saved = hasCurrent ? nil : members.first {
                 [.stale, .unavailable, .refreshing].contains($0.state) && $0.longWindow?.remainingFraction != nil
             }
-            return WidgetPick(provider: provider, account: saved, isRecommendation: false)
+            let grok = provider == .grok ? members.first { $0.state != .off } : nil
+            return WidgetPick(provider: provider, account: saved ?? grok, isRecommendation: false)
         }
     }
 

@@ -236,7 +236,7 @@ public enum TVValidationLaunchRequest: Equatable, Sendable {
         case .failed: .failure
         case .denseAccounts: .denseAccounts
         case .fitFallback: .fitFallback
-        case .cacheVisible: nil
+        case .cacheVisible, .grokWeekly: nil
         }
     }
 }

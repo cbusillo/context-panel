@@ -22,7 +22,7 @@ and [AGENTS.md](AGENTS.md) for direction and repository guidance, and
   usage detail.
 - Multiple logins per provider, because friends, work accounts, personal
   accounts, and team accounts all need to coexist.
-- Provider-neutral usage state for OpenAI, Anthropic, and Google.
+- Provider-neutral usage state for OpenAI, Anthropic, Google, and Grok.
 - Local-first handling of account credentials and usage snapshots.
 - Beautiful compact charts and state widgets that emphasize remaining capacity,
   reset time, and trend instead of billing-dashboard noise.

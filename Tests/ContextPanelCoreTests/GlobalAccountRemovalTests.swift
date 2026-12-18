@@ -205,10 +205,10 @@ private struct RemovalEmptyGoogleSnapshot: GoogleAntigravityQuotaSnapshotLoading
 @Test func realDefaultConnectorFailureAndUsageShapesStayDistinctAcrossMacs() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    for provider in Provider.allCases {
+    for var setup in AccountConfigurationStore.defaultDocument(now: removalNow).accounts {
+        let provider = setup.provider
         let a = AccountConfigurationStore(configurationURL: root.appending(path: "\(provider.rawValue)/a/accounts.json"))
         let b = AccountConfigurationStore(configurationURL: root.appending(path: "\(provider.rawValue)/b/accounts.json"))
-        var setup = try #require(AccountConfigurationStore.defaultDocument(now: removalNow).accounts.first { $0.provider == provider })
         if provider == .openAI { setup.authPath = root.appending(path: "missing-auth.json").path }
         try a.save(AccountConfigurationDocument(updatedAt: removalNow, accounts: [setup]))
         try b.save(AccountConfigurationDocument(updatedAt: removalNow, accounts: [setup]))

@@ -529,7 +529,7 @@ private extension SettingsPane {
     /// The day each provider's usage credits expire, entered once because the provider doesn't report it (#1099).
     @ViewBuilder var usageCreditExpirySection: some View {
         let providers = Provider.allCases.filter { provider in
-            appModel.storedSnapshot?.reports.contains { $0.provider == provider && $0.usageCredits?.balance != nil } ?? false
+            provider != .grok && (appModel.storedSnapshot?.reports.contains { $0.provider == provider && $0.usageCredits?.balance != nil } ?? false)
         }
         if !providers.isEmpty { Section("Usage credits") {
             ForEach(providers) { provider in
@@ -567,6 +567,7 @@ struct SettingsPane: View {
     @FocusState private var focusedName: SettingsNameField?
     @State private var nameInputError: String?
     @State private var showsAddAccount = false
+    @State private var grokKeyAccount: LocalProviderAccountConfiguration?
     @State private var pendingRemovalID: String?
     @State private var widgetPreviewSnapshot: WidgetSnapshot?
     @State private var widgetPreviewTask: Task<Void, Never>?
@@ -663,6 +664,14 @@ struct SettingsPane: View {
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(CPTheme.tertiaryText)
                                 Button(AccountTerms.resumeUpdates) { model.setAccount(account.id, isEnabled: true); refreshAfterAuthorization() }
+                            } else if account.connectorKind == .grokWeeklyUsage {
+                                let summary = model.authorizationSummary(for: account, storedSnapshot: appModel.storedSnapshot)
+                                Text(summary.text).font(.caption).foregroundStyle(CPTheme.statusColor(summary.status))
+                                let keyAction = summary.status == .failure ? AccountTerms.replaceGrokKey
+                                    : model.hasSavedAuthorization(account) ? "Change Grok key" : "Add Grok key"
+                                Button(keyAction) {
+                                    grokKeyAccount = account
+                                }
                             } else if account.connectorKind == .googleAntigravityQuota {
                                 let authorizationSummary = model.authorizationSummary(
                                     for: account,
@@ -1024,6 +1033,13 @@ struct SettingsPane: View {
         )) {
             removalConfirmation
         }
+        .sheet(item: $grokKeyAccount) { account in
+            GrokKeySheet { credential in
+                guard model.saveGrokCredential(credential, account: account) else { return false }
+                refreshAfterAuthorization()
+                return true
+            }
+        }
         .sheet(isPresented: $showsAddAccount) {
             AddAccountSheet(model: model, onAdded: refreshAfterAuthorization)
         }
@@ -1188,7 +1204,7 @@ struct SettingsPane: View {
             model.authorizeClaudeOAuth(for: account)
         case .googleAntigravityQuota:
             model.copyAntigravityBridgeSetupCommand()
-        case .codexRateLimits:
+        case .codexRateLimits, .grokWeeklyUsage:
             break
         }
     }
@@ -1403,6 +1419,8 @@ struct AddAccountSheet: View {
     @State private var scopeRoot: URL?
     @State private var hasSearched = false
     @State private var isAdding = false
+    @State private var grokKey = ""
+    @State private var grokExpiry = Date()
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Add account").font(.title2.weight(.semibold))
@@ -1437,6 +1455,8 @@ struct AddAccountSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else if provider == .anthropic {
                 Text("Sign in with this account’s Claude login.").foregroundStyle(.secondary)
+            } else if provider == .grok {
+                GrokKeyFields(key: $grokKey, expiry: $grokExpiry)
             } else {
                 Text("Add Antigravity, then use Copy Setup in its account settings.").foregroundStyle(.secondary)
             }
@@ -1447,12 +1467,17 @@ struct AddAccountSheet: View {
                 Spacer()
                 Button(provider == .anthropic ? "Sign in" : "Add account") { add() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isAdding || provider != .anthropic && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80
+                    .disabled(isAdding || provider != .anthropic && provider != .grok && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80
+                        || (provider == .grok && grokCredential == nil)
                         || (provider == .openAI && selectedHome == nil)
                         || (provider == .google && model.settingsAccounts.contains { $0.provider == .google }))
             }
         }.padding(24).frame(width: 520, height: 440)
     }
+    private var grokCredential: GrokBuildCredential? {
+        grokExpiry > Date() ? GrokBuildCredential(key: grokKey, expiresAt: grokExpiry) : nil
+    }
+
     private func isConnected(_ home: URL) -> Bool {
         model.settingsAccounts.contains { account in
             guard account.provider == .openAI, let path = account.authPath else { return false }
@@ -1470,6 +1495,13 @@ struct AddAccountSheet: View {
             }
             return
         }
+        if provider == .grok {
+            guard let credential = grokCredential, model.addGrokAccount(name: label, credential: credential) else { return }
+            grokKey = ""
+            onAdded()
+            dismiss()
+            return
+        }
         let existing = Set(model.accounts.map(\.id))
         model.addAccount(provider: provider)
         guard let account = model.accounts.first(where: { !existing.contains($0.id) }) else { return }
@@ -1479,6 +1511,46 @@ struct AddAccountSheet: View {
         dismiss()
     }
 
+}
+
+private struct GrokKeyFields: View {
+    @Binding var key: String
+    @Binding var expiry: Date
+
+    var body: some View {
+        SecureField("Grok Build key", text: $key).textFieldStyle(.roundedBorder)
+        DatePicker("Key expires", selection: $expiry, in: Date()..., displayedComponents: .date)
+        Text("Choose the future expiration date shown for the key on grok.com.").font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct GrokKeySheet: View {
+    let onSave: (GrokBuildCredential) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var expiry = Date()
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Grok Build key").font(.headline)
+            GrokKeyFields(key: $key, expiry: $expiry)
+            if failed { Text("Couldn’t save the Grok key in Keychain.").foregroundStyle(.red) }
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Button("Save key") {
+                    guard let credential = GrokBuildCredential(key: key, expiresAt: expiry) else { return }
+                    if onSave(credential) { key = ""; dismiss() }
+                    else { failed = true }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(expiry <= Date() || GrokBuildCredential(key: key, expiresAt: expiry) == nil)
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
+    }
 }
 
 struct ClaudeOAuthCodeSheet: View {
@@ -2316,6 +2388,31 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         saveAccounts()
     }
 
+    func addGrokAccount(name: String, credential: GrokBuildCredential) -> Bool {
+        guard !isRemovingAccount else { return false }
+        let account = LocalProviderAccountConfiguration(id: "local-" + UUID().uuidString.lowercased(),
+            provider: .grok, connectorKind: .grokWeeklyUsage, displayName: name.isEmpty ? "Grok Premium" : name,
+            restorationRequestedAt: Date())
+        guard saveGrokCredential(credential, account: account) else { return false }
+        accounts.append(account)
+        if saveAccounts() { return true }
+        accounts.removeAll { $0.id == account.id }
+        try? credentialStore.delete(accountID: account.id)
+        return false
+    }
+
+    func saveGrokCredential(_ credential: GrokBuildCredential, account: LocalProviderAccountConfiguration) -> Bool {
+        guard !isRemovingAccount, account.connectorKind == .grokWeeklyUsage else { return false }
+        do {
+            try credentialStore.save(JSONEncoder().encode(credential), accountID: account.id)
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Couldn’t save the Grok key in Keychain."
+            return false
+        }
+    }
+
     func moveAccount(_ accountID: String, offset: Int) {
         guard !isRemovingAccount, let visibleIndex = settingsAccounts.firstIndex(where: { $0.id == accountID }) else { return }
         let destination = visibleIndex + offset
@@ -2359,8 +2456,12 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         Task { @MainActor in
             defer { isRemovingAccount = false }
             do {
-                let scope = await CompanionCloudKitSyncStoreFactory.make().currentUserScope()
-                guard let document = try await store.removeAccount(id: accountID, storedSnapshot: SnapshotRefreshStores.appDefault().primary.loadCurrent().snapshot, userScope: scope) else {
+                let scope = accounts.first { $0.id == accountID }?.provider == .grok
+                    ? nil : await CompanionCloudKitSyncStoreFactory.make().currentUserScope()
+                let snapshot = SnapshotRefreshStores.appDefault().primary.loadCurrent().snapshot
+                guard let document = try await store.removeAccount(id: accountID, storedSnapshot: snapshot,
+                    userScope: scope, deleteGrokCredential: { [credentialStore] in try credentialStore.delete(accountID: $0) }
+                ) else {
                     errorMessage = "Another refresh is running. Try removing the account again in a moment."
                     return
                 }
@@ -2519,7 +2620,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             let expanded = NSString(string: path).expandingTildeInPath
             return !bookmarkStore.hasCurrentBookmark(for: expanded) || !bookmarkStore.canResolveBookmark(for: expanded)
         }
-        if account.connectorKind == .claudeOAuthUsage {
+        if account.connectorKind == .claudeOAuthUsage || account.connectorKind == .grokWeeklyUsage {
             return !hasImportedCredential(for: account)
         }
         if account.connectorKind == .googleAntigravityQuota {
@@ -2536,7 +2637,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             let expanded = NSString(string: path).expandingTildeInPath
             return bookmarkStore.hasCurrentBookmark(for: expanded) && bookmarkStore.canResolveBookmark(for: expanded)
         }
-        if account.connectorKind == .claudeOAuthUsage {
+        if account.connectorKind == .claudeOAuthUsage || account.connectorKind == .grokWeeklyUsage {
             return hasImportedCredential(for: account)
         }
         if account.connectorKind == .googleAntigravityQuota {
@@ -2600,6 +2701,17 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             return SettingsAccountRefreshSummary(text: "Connected", status: .healthy)
         }
 
+        if account.connectorKind == .grokWeeklyUsage {
+            let report = storedSnapshot?.reports.filter { account.matchesProviderReport($0) }
+                .max { $0.generatedAt < $1.generatedAt }
+            if report?.accessState.kind == .signInRejected {
+                return SettingsAccountRefreshSummary(text: "Key rejected", status: .failure)
+            }
+            let saved = hasSavedAuthorization(account)
+            return SettingsAccountRefreshSummary(text: saved ? "Key saved" : "Key required",
+                                                 status: saved ? .healthy : .unknown)
+        }
+
         if account.connectorKind == .claudeOAuthUsage,
            let report = storedSnapshot?.reports
             .filter({ account.matchesProviderReport($0) })
@@ -2609,7 +2721,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         }
 
         let text = switch account.connectorKind {
-        case .claudeOAuthUsage:
+        case .claudeOAuthUsage, .grokWeeklyUsage:
             "Connected"
         case .googleAntigravityQuota:
             "Setup required"
@@ -2619,7 +2731,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         let status: UsageStatus = switch account.connectorKind {
         case .googleAntigravityQuota:
             .unknown
-        case .claudeOAuthUsage, .codexRateLimits:
+        case .claudeOAuthUsage, .codexRateLimits, .grokWeeklyUsage:
             .healthy
         }
         return SettingsAccountRefreshSummary(text: text, status: status)
@@ -2730,6 +2842,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             "Google refresh"
         case .claudeOAuthUsage:
             "Claude refresh"
+        case .grokWeeklyUsage:
+            "Grok refresh"
         }
     }
 
@@ -3107,6 +3221,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             return "Antigravity usage"
         case .claudeOAuthUsage:
             return "Claude OAuth"
+        case .grokWeeklyUsage:
+            return "Grok Build key"
         default:
             return account.connectorKind.rawValue
         }
@@ -3124,6 +3240,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             return "Click Copy Setup and paste the command into Terminal. Restart any open AGY sessions. Context Panel reads your usage when AGY runs, and which Google account is signed in so your other devices can show it."
         case .claudeOAuthUsage:
             return "Connect Claude with OAuth for automatic background refresh"
+        case .grokWeeklyUsage:
+            return "Add a Grok Build key in Settings"
         }
     }
 
@@ -3142,6 +3260,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             return oauthCredentialAccountIDs(for: account).contains { accountID in
                 (try? credentialStore.load(accountID: accountID)) != nil
             }
+        case .grokWeeklyUsage:
+            return (try? credentialStore.contains(accountID: account.id)) == true
         case .codexRateLimits:
             return (try? credentialStore.load(accountID: account.id)) != nil
         }
@@ -3174,7 +3294,7 @@ private extension AccountConnectorKind {
         switch self {
         case .codexRateLimits:
             return true
-        case .googleAntigravityQuota, .claudeOAuthUsage:
+        case .googleAntigravityQuota, .claudeOAuthUsage, .grokWeeklyUsage:
             return false
         }
     }
@@ -4130,6 +4250,7 @@ private struct ReconnectAccountRow: View {
     let storedSnapshot: StoredUsageSnapshot?
     let refreshSummary: SettingsAccountRefreshSummary?
     let onRefresh: () -> Void
+    @State private var showsGrokKey = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -4155,6 +4276,13 @@ private struct ReconnectAccountRow: View {
         .padding(10)
         .background(CPTheme.surface2)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .sheet(isPresented: $showsGrokKey) {
+            GrokKeySheet { credential in
+                guard settingsModel.saveGrokCredential(credential, account: account) else { return false }
+                onRefresh()
+                return true
+            }
+        }
     }
 
     @ViewBuilder
@@ -4162,6 +4290,11 @@ private struct ReconnectAccountRow: View {
         if attentionReport?.hasProviderConfigurationFailure == true {
             Button("Refresh") { onRefresh() }
                 .buttonStyle(.bordered)
+        } else if account.connectorKind == .grokWeeklyUsage,
+                  settingsModel.needsAuthorization(account) || attentionReport?.accessState.kind == .signInRejected {
+            let needsKey = settingsModel.needsAuthorization(account)
+            Button(needsKey ? "Add Grok key" : AccountTerms.replaceGrokKey) { showsGrokKey = true }
+                .buttonStyle(.borderedProminent)
         } else if settingsModel.canAuthorizeAuthFile(for: account), shouldOfferAuthFileReconnect {
             Button("Reconnect") {
                 settingsModel.authorizeAuthFile(for: account, onVerified: onRefresh)
@@ -4193,6 +4326,11 @@ private struct ReconnectAccountRow: View {
     }
 
     private var statusText: String {
+        if account.connectorKind == .grokWeeklyUsage {
+            if settingsModel.needsAuthorization(account) { return "Add a Grok Build key to read usage." }
+            if attentionReport?.accessState.kind == .signInRejected { return "Grok rejected the saved key." }
+            return attentionReport?.userFacingErrorMessage ?? "Manage the Grok key in Settings."
+        }
         if settingsModel.needsAuthorization(account) {
             return account.connectorKind == .googleAntigravityQuota
                 ? "Set up Antigravity usage once to see it here."
@@ -4284,7 +4422,7 @@ struct ProviderDashboard: View {
     @ViewBuilder
     private func unusedCapacitySection(atPace: ProviderUnusedAtPace?, expiryNeedsMoreWork: Bool, weekly: ProviderUnusedCapacity?) -> some View {
         let expiry = expiryNeedsMoreWork ? ProviderUnusedAtPace.expiryNeedsMoreWorkLine : nil
-        let lines = [expiry, atPace?.usageCreditsLine, weekly?.lastWeekLine, weekly?.thisWeekLine].compactMap { $0 }
+        let lines = [expiry, provider == .grok ? nil : atPace?.usageCreditsLine, weekly?.lastWeekLine, weekly?.thisWeekLine].compactMap { $0 }
         if !lines.isEmpty { VStack(alignment: .leading, spacing: 6) {
             SectionHeader(title: "Unused capacity")
             ForEach(lines, id: \.self) { line in
@@ -6579,8 +6717,7 @@ enum CPTheme {
     static let banked = token(.banked)
 
     static func providerColor(_ provider: Provider) -> Color {
-        let selected: AccountColorToken = switch provider { case .openAI: .openAI; case .anthropic: .anthropic; case .google: .google }
-        return token(selected)
+        token(provider.colorToken)
     }
     static func statusColor(_ status: UsageStatus) -> Color { token(status.accountState.colorToken) }
     static func stroke(cornerRadius: CGFloat) -> some View {

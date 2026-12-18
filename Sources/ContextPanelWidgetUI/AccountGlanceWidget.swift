@@ -139,10 +139,11 @@ struct AccountGlanceWidget: View {
             }
             VStack(alignment: .leading, spacing: roomy ? 8 : 4) {
                 ForEach(picks, id: \.provider) { pick in
-                    if let account = pick.account { smallRow(account, roomy: roomy, overview: overview, isNext: pick.isRecommendation) }
+                    if let account = pick.account { smallRow(account, roomy: roomy, tight: picks.count > 3, overview: overview, isNext: pick.isRecommendation) }
                 }
             }
             Spacer(minLength: 2)
+            grokCredits(shown)
             if showsBanked, let deadline = overview.nextDeadline {
                 // The next banked expiry, as before Horizon: "Fri 2:27 PM in 1d 0h".
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -157,21 +158,49 @@ struct AccountGlanceWidget: View {
         }
     }
 
-    private func smallRow(_ account: AccountOverview.Account, roomy: Bool, overview: AccountOverview, isNext: Bool) -> some View {
+    private func smallRow(_ account: AccountOverview.Account, roomy: Bool, tight: Bool,
+                          overview: AccountOverview, isNext: Bool) -> some View {
         let horizon = account.horizon(now: now)
         let provider = account.metadata.provider
+        let state = rowState(account, horizon: horizon)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(palette.provider(provider)).lineLimit(1)
+                    .foregroundStyle(palette.provider(provider)).lineLimit(1).layoutPriority(1)
+                if tight {
+                    if let state, !horizon.isCurrent || account.state == .limited {
+                        Text(state).foregroundStyle(palette.secondary)
+                            .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1)
+                    } else if provider != .grok {
+                        Text(account.metadata.label).foregroundStyle(palette.secondary)
+                            .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1).truncationMode(.middle)
+                    }
+                }
                 Spacer(minLength: 2)
                 Text(weekPercent(horizon, account: account)).font(.system(size: 12, weight: .bold)).monospacedDigit()
+                    .foregroundStyle((tight || provider == .grok) && !horizon.isCurrent ? palette.secondary : palette.primary)
+                    .layoutPriority(1)
             }
-            // Three-provider Small keeps account identity; the full saved age remains in VoiceOver.
-            Text((!isNext && !roomy && !overview.widgetShowsOnlySavedUsage ? account.stateText + " · " : "")
-                 + account.metadata.label)
-                .font(.system(size: 11.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
-            if roomy {
+            if provider == .grok {
+                if horizon.isCurrent, let reset = horizon.window.flatMap({ AccountTerms.reset($0, now: now) }) {
+                    let prefix = account.state == .limited && !tight ? account.stateText + " · " : ""
+                    Text(prefix + AccountTerms.resets + " " + reset)
+                        .font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.secondary).lineLimit(1)
+                }
+                if let notice = account.grokKeyNotice(now: now, compact: true) {
+                    Text(notice).font(.system(size: AccountTextSize.glanceMinimum))
+                        .foregroundStyle(keyNoticeColor(account)).lineLimit(1)
+                }
+                if !tight, !horizon.isCurrent, let state {
+                    Text(state).font(.system(size: AccountTextSize.glanceMinimum))
+                        .foregroundStyle(palette.secondary).lineLimit(1)
+                }
+            } else if !tight {
+                Text((!isNext && !roomy && !overview.widgetShowsOnlySavedUsage ? account.stateText + " · " : "")
+                     + account.metadata.label)
+                    .font(.system(size: 11.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            }
+            if roomy, !account.needsGrokKeyReplacement {
                 horizonView(account, horizon, in: overview).frame(height: 9).padding(.top, 2)
                 if isNext || !overview.widgetShowsOnlySavedUsage {
                     Text(isNext || horizon.runsOutBeforeReset ? AccountTerms.outcomeShort(account, horizon, now: now)
@@ -216,6 +245,23 @@ struct AccountGlanceWidget: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            if let grok = picks.first(where: { $0.provider == .grok })?.account {
+                VStack(alignment: .leading, spacing: 2) {
+                    let horizon = grok.horizon(now: now)
+                    let reset = horizon.isCurrent
+                        ? horizon.window.flatMap { AccountTerms.reset($0, now: now) } : nil
+                    HStack(spacing: 6) {
+                        if let reset {
+                            Text("Grok resets " + reset).foregroundStyle(palette.secondary)
+                        }
+                        if let notice = grok.grokKeyNotice(now: now, compact: true) {
+                            Text(notice).foregroundStyle(keyNoticeColor(grok))
+                        }
+                    }
+                    .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1)
+                    grokCredits([grok])
+                }
+            }
         }
     }
 
@@ -224,8 +270,10 @@ struct AccountGlanceWidget: View {
         let horizon = account?.horizon(now: now)
         let forecast = snapshot.state == .stale || overview.widgetShowsOnlySavedUsage ? nil : overview.paceForecast(provider: provider)
         let coverage = AccountTerms.coverageOutlook(forecast, now: now)
-        let own = account.flatMap { account in
-            horizon.map {
+        let own = account.flatMap { account -> String? in
+            if account.needsGrokKeyReplacement { return nil }
+            if provider == .grok, account.state == .limited { return account.stateText }
+            return horizon.map {
                 $0.isCurrent ? AccountTerms.outcomeShort(account, $0, now: now) : AccountTerms.accountTiming(account, now: now)
             }
         }
@@ -271,10 +319,14 @@ struct AccountGlanceWidget: View {
 
     private func large(_ overview: AccountOverview) -> some View {
         let rows = Array(overview.accounts.prefix(6))
+        let grok = overview.widgetPicks.first { $0.provider == .grok }?.account
+        let visibleRows = grok.flatMap { pick in
+            rows.contains(where: { $0.metadata.provider == .grok }) ? nil : Array(rows.prefix(5)) + [pick]
+        } ?? rows
         let totals = overview.providerTotals(now: now)
         let headline = headline(overview)
         return VStack(alignment: .leading, spacing: 0) {
-            header(trailing: [overview.widgetObservation(in: rows).map {
+            header(trailing: [overview.widgetObservation(in: visibleRows).map {
                 ($0.isCurrent ? AccountTerms.updated : AccountCapacityState.stale.displayText)
                     + " " + AccountPaceText.when($0.date, now: now)
             }, overview.accounts.count > rows.count ? "+\(overview.accounts.count - rows.count)" : nil]
@@ -288,11 +340,12 @@ struct AccountGlanceWidget: View {
                     .filter { !$0.isEmpty }.joined(separator: " "))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(totals) { total in
-                    let members = rows.filter { $0.metadata.provider == total.provider }
+                    let members = visibleRows.filter { $0.metadata.provider == total.provider }
                     if !members.isEmpty { largeGroup(total, members: members, overview: overview) }
                 }
             }
             Spacer(minLength: 3)
+            grokCredits(visibleRows)
             if showsBanked { largeCallout(overview) }
         }
     }
@@ -327,7 +380,9 @@ struct AccountGlanceWidget: View {
         let next = overview.useNext(provider: provider)?.id == account.id
         return HStack(alignment: .center, spacing: 5) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(account.metadata.label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                let notice = account.grokKeyNotice(now: now, compact: true)
+                Text(notice ?? account.metadata.label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    .foregroundStyle(notice == nil ? palette.primary : keyNoticeColor(account))
                 // "next" (or a quiet "use last") leads the second line so the name keeps the first line.
                 ViewThatFits(in: .horizontal) {
                     secondaryLine(account, horizon: horizon, next: next, showsTiming: true)
@@ -341,9 +396,11 @@ struct AccountGlanceWidget: View {
                 .frame(minWidth: 30, alignment: .trailing)
             horizonView(account, horizon, in: overview).frame(width: 50, height: 13)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(AccountTerms.outcomeShort(account, horizon, now: now))
-                    .font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
-                    .foregroundStyle(outcomeColor(account, horizon))
+                if !account.needsGrokKeyReplacement {
+                    Text(AccountTerms.outcomeShort(account, horizon, now: now))
+                        .font(.system(size: AccountTextSize.glanceMinimum, weight: .medium))
+                        .foregroundStyle(outcomeColor(account, horizon))
+                }
                 if horizon.isCurrent, let reset = horizon.window.flatMap({ AccountTerms.reset($0, now: now) }) {
                     ViewThatFits(in: .horizontal) {
                         Text(AccountTerms.resets + " " + reset)
@@ -366,7 +423,11 @@ struct AccountGlanceWidget: View {
     private func secondaryLine(_ account: AccountOverview.Account, horizon: AccountHorizon, next: Bool, showsTiming: Bool) -> some View {
         var facts: [String] = []
         if !horizon.isCurrent {
-            facts.append(showsTiming ? AccountTerms.accountTiming(account, now: now) : account.stateText)
+            if account.needsGrokKeyReplacement {
+                if let state = rowState(account, horizon: horizon) { facts.append(state) }
+            } else {
+                facts.append(showsTiming ? AccountTerms.accountTiming(account, now: now) : account.stateText)
+            }
         } else if let short = account.shortWindow, short.remainingFraction != nil {
             facts.append(AccountTerms.fiveHour + " " + (showsTiming ? AccountNumbers.window(short) : AccountTerms.windowReading(short)))
             if showsTiming { facts.append(AccountTerms.refill(short, now: now)) }
@@ -378,6 +439,25 @@ struct AccountGlanceWidget: View {
         let rest = Text((tag == nil || facts.isEmpty ? "" : " · ") + facts.joined(separator: " · ")).foregroundStyle(palette.secondary)
         return (tag.map { $0 + rest } ?? rest)
             .font(.system(size: AccountTextSize.glanceMinimum)).monospacedDigit().lineLimit(1)
+    }
+
+    private func rowState(_ account: AccountOverview.Account, horizon: AccountHorizon) -> String? {
+        if account.needsGrokKeyReplacement {
+            return horizon.window?.remainingFraction == nil ? nil : AccountCapacityState.stale.displayText
+        }
+        return account.stateText
+    }
+
+    private func keyNoticeColor(_ account: AccountOverview.Account) -> Color {
+        account.needsGrokKeyReplacement || account.grokKeyExpiresAt.map { $0 <= now } == true
+            ? palette.bad : palette.color(.low)
+    }
+
+    @ViewBuilder private func grokCredits(_ accounts: [AccountOverview.Account]) -> some View {
+        if let credits = accounts.first(where: { ($0.grokExtraUsageCredits ?? 0) > 0 })?.grokExtraUsageText {
+            Text(credits).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.secondary)
+                .lineLimit(1)
+        }
     }
 
     /// The single callout: a banked reset that lapses before its account runs out; else the next banked expiry.

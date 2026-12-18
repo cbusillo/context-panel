@@ -140,6 +140,7 @@ VISIONOS_UI_TEST_ENVIRONMENT = {
 }
 VALIDATION_FIXTURE_TITLES = {
     "healthy": "Healthy portfolio",
+    "grok-weekly": "Grok weekly pool",
     "reset-visible": "Reset pressure",
     "cache-visible": "Cache telemetry",
     "stale": "Saved stale data",

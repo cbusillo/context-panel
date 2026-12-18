@@ -4,6 +4,7 @@ public enum AccountConnectorKind: String, Codable, Equatable, Sendable {
     case codexRateLimits
     case googleAntigravityQuota
     case claudeOAuthUsage
+    case grokWeeklyUsage
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -15,6 +16,8 @@ public enum AccountConnectorKind: String, Codable, Equatable, Sendable {
             self = .googleAntigravityQuota
         case "claudeLocalStatus", Self.claudeOAuthUsage.rawValue:
             self = .claudeOAuthUsage
+        case Self.grokWeeklyUsage.rawValue:
+            self = .grokWeeklyUsage
         default:
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -83,7 +86,7 @@ public struct LocalProviderAccountConfiguration: Codable, Equatable, Identifiabl
             if codexQuotaPath != nil { return nil }
             guard let authPath, !authPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return authPath
-        case .googleAntigravityQuota:
+        case .googleAntigravityQuota, .grokWeeklyUsage:
             return nil
         case .claudeOAuthUsage:
             return nil
@@ -100,7 +103,7 @@ public extension LocalProviderAccountConfiguration {
             }
             guard let authPath = effectiveAuthPath else { return [] }
             return Self.localAccountIDs(provider: provider, path: authPath)
-        case .googleAntigravityQuota:
+        case .googleAntigravityQuota, .grokWeeklyUsage:
             return [ConnectorRedactor.localAccountID(provider: provider, stableID: id)]
         case .claudeOAuthUsage:
             return [ConnectorRedactor.localAccountID(provider: provider, stableID: id)]
@@ -279,42 +282,47 @@ public struct AccountConfigurationStore: Sendable {
         try data.write(to: configurationURL, options: [.atomic])
     }
 
-    /// Removes panel membership only. No credential store, bookmark store or provider home is accessed.
+    /// Removes panel membership and lets the app delete an app-owned Grok key under the refresh lock.
     public func removeAccount(
         id: String, lock: SnapshotRefreshLock = .appDefault(), now: Date = Date(),
-        storedSnapshot: StoredUsageSnapshot? = nil, userScope: CompanionCloudKitUserScope? = nil
+        storedSnapshot: StoredUsageSnapshot? = nil, userScope: CompanionCloudKitUserScope? = nil,
+        deleteGrokCredential: (@Sendable (String) throws -> Void)? = nil
     ) async throws -> AccountConfigurationDocument? {
         try await lock.withLock {
             let result = load(now: now)
             guard result.status != .failure else { throw AccountConfigurationMutationError.unreadableConfiguration }
             var document = result.document
             guard let account = document.accounts.first(where: { $0.id == id }) else { return document }
-            if let userScope, let previousScope = document.removalUserScope, previousScope != userScope {
-                document.removedDisplayIDs = []
-                document.removedDisplayDates = [:]
-            document.restoredDisplayDates = [:]
-            }
-            if let userScope { document.removalUserScope = userScope }
-            var removed = Set<String>()
-            let verified = storedSnapshot?.reports.filter { account.matchesProviderReport($0) && $0.sharedAccountIdentity != nil
-                && (userScope == nil || $0.sharedAccountIdentity?.userScope == nil || $0.sharedAccountIdentity?.userScope == userScope) } ?? []
-            if verified.isEmpty && !(storedSnapshot?.reports.contains(where: { account.matchesProviderReport($0) }) ?? false) { removed.insert(AccountDisplayMetadata.companionConfigurationID(account, publisherID: document.publisherID)) }
-            for report in verified {
-                if let identity = report.sharedAccountIdentity { removed.insert(AccountDisplayMetadata.safeID(report.provider, identity.accountID)) }
-            }
-            let membershipSnapshot = storedSnapshot ?? StoredUsageSnapshot(savedAt: now, snapshot: UsageSnapshot(generatedAt: now, limits: []), reports: [])
-            do {
-                for entry in AccountDisplayMetadata.companion(configuration: [account], stored: membershipSnapshot, now: now, publisherID: document.publisherID) {
-                    removed.insert(entry.id)
-                }
-            }
-            if userScope == nil {
-                document.pendingRemovedDisplayIDs = Array(Set(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+            if account.connectorKind == .grokWeeklyUsage {
+                try deleteGrokCredential?(id)
             } else {
-                document.removedDisplayIDs = Array(Set(document.removedDisplayIDs ?? []).union(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
-                document.pendingRemovedDisplayIDs = nil
+                if let userScope, let previousScope = document.removalUserScope, previousScope != userScope {
+                    document.removedDisplayIDs = []
+                    document.removedDisplayDates = [:]
+                    document.restoredDisplayDates = [:]
+                }
+                if let userScope { document.removalUserScope = userScope }
+                var removed = Set<String>()
+                let verified = storedSnapshot?.reports.filter { account.matchesProviderReport($0) && $0.sharedAccountIdentity != nil
+                    && (userScope == nil || $0.sharedAccountIdentity?.userScope == nil || $0.sharedAccountIdentity?.userScope == userScope) } ?? []
+                if verified.isEmpty && !(storedSnapshot?.reports.contains(where: { account.matchesProviderReport($0) }) ?? false) { removed.insert(AccountDisplayMetadata.companionConfigurationID(account, publisherID: document.publisherID)) }
+                for report in verified {
+                    if let identity = report.sharedAccountIdentity { removed.insert(AccountDisplayMetadata.safeID(report.provider, identity.accountID)) }
+                }
+                let membershipSnapshot = storedSnapshot ?? StoredUsageSnapshot(savedAt: now, snapshot: UsageSnapshot(generatedAt: now, limits: []), reports: [])
+                do {
+                    for entry in AccountDisplayMetadata.companion(configuration: [account], stored: membershipSnapshot, now: now, publisherID: document.publisherID) {
+                        removed.insert(entry.id)
+                    }
+                }
+                if userScope == nil {
+                    document.pendingRemovedDisplayIDs = Array(Set(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+                } else {
+                    document.removedDisplayIDs = Array(Set(document.removedDisplayIDs ?? []).union(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+                    document.pendingRemovedDisplayIDs = nil
+                }
+                for key in removed { document.removedDisplayDates = (document.removedDisplayDates ?? [:]).merging([key: now]) { max($0, $1) } }
             }
-            for key in removed { document.removedDisplayDates = (document.removedDisplayDates ?? [:]).merging([key: now]) { max($0, $1) } }
             document.accounts.removeAll { $0.id == id }
             if !document.removedAccountIDs.contains(id) { document.removedAccountIDs.append(id) }
             document.updatedAt = now
@@ -572,6 +580,8 @@ public enum AccountConnectorFactory {
                     identityResolver: identityResolver,
                     accountStore: identityResolver == nil ? nil : googleAntigravityAccountStore ?? .standard()
                 )
+            case .grokWeeklyUsage:
+                return GrokWeeklyUsageConnector(account: account, credentialStore: credentialStore ?? ProviderCredentialStore())
             case .claudeOAuthUsage:
                 let effectiveCredentialStore: any ProviderCredentialStoring = credentialStore ?? ProviderCredentialStore()
                 return ClaudeOAuthUsageConnector(

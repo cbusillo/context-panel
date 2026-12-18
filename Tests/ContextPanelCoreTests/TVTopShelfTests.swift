@@ -31,7 +31,8 @@ import Testing
 
         #expect(!json.contains("Private Account"))
         #expect(!json.contains("private-account-id"))
-        #expect(document.cards.map(\.provider) == Provider.allCases.map(Optional.some))
+        let providers = Set(snapshot.limits.map(\.provider) + snapshot.reports.map(\.provider))
+        #expect(document.cards.map(\.provider) == Provider.allCases.filter(providers.contains).map(Optional.some))
         #expect(document.cards.allSatisfy { $0.accountTitle == nil })
         #expect(document.cards.allSatisfy { $0.actionURLString.hasPrefix("contextpaneltv://provider/") })
     }

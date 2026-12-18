@@ -291,7 +291,13 @@ public struct AccountDashboardPanel: View {
     @ViewBuilder private func meta(_ account: AccountOverview.Account) -> some View {
         let count = account.bankedResets?.availableCount ?? 0
         let next = overview.deadlines.first { $0.accountID == account.id }
-        if account.state.needsWord || count > 0 {
+        if let notice = account.grokKeyNotice(now: now) {
+            Text(notice).font(scaledFont(AccountTextSize.appMinimum)).foregroundStyle(palette.warn)
+        }
+        if let credits = account.grokExtraUsageText {
+            Text(credits).font(scaledFont(AccountTextSize.appMinimum)).foregroundStyle(palette.secondary)
+        }
+        if (account.state.needsWord && !account.needsGrokKeyReplacement) || count > 0 {
             HStack(spacing: 5) {
                 if account.state.needsWord {
                     Text(account.stateText).foregroundStyle(palette.stale)
@@ -465,6 +471,12 @@ public struct AccountDashboardDetail: View {
                      + (account.cyberAccess == true ? Text(" · " + AccountTerms.cyberAccess) : Text("")))
                         .font(.system(size: 12)).foregroundStyle(palette.secondary)
                 }
+            }
+            if let notice = account.grokKeyNotice(now: now), !account.needsGrokKeyReplacement || !showsHeader {
+                Text(notice).font(.system(size: 12)).foregroundStyle(palette.warn)
+            }
+            if let credits = account.grokExtraUsageText {
+                Text(credits).font(.system(size: 12)).foregroundStyle(palette.secondary)
             }
             if let plan = account.providerPlan {
                 Text("Plan · " + plan).font(.system(size: 12)).foregroundStyle(palette.secondary)

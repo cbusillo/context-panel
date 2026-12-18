@@ -397,6 +397,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
         if let canonical {
             // Usage credits stay local: find each published row's local report through the key shared presentation uses.
             let creditKeys = stored.snapshot.limits.compactMap { limit -> (String, ProviderUsageCreditSummary)? in
+                guard limit.provider != .grok else { return nil }
                 let report = stored.reports.first { $0.provider == limit.provider && $0.accountID == limit.accountID }
                 return report?.usageCredits.map { (AccountDisplayMetadata.safeID(limit.provider, MacSharedAccountPresentation.accountKey(
                     limit: limit, report: report, configuration: configuration.accounts, publisherID: configuration.publisherID)), $0) }
@@ -489,7 +490,7 @@ public struct AgentAccountSnapshot: Encodable, Sendable {
                         isCurrent: window?.isCurrent ?? false
                     )
                 },
-                usageCredits: row.report?.usageCredits,
+                usageCredits: row.provider == .grok ? nil : row.report?.usageCredits,
                 cyberAccess: shared?.cyberAccess ?? row.report?.cyberAccess,
                 bankedResets: BankedResets(state: shared?.bankedState ?? resetState, summary: summary),
                 display: shared.map { Display(account: $0, isNext: nextIDs.contains($0.id), now: now) },

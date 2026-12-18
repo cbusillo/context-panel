@@ -132,6 +132,9 @@ public struct AccountOverview: Equatable, Sendable {
         public var hasCodexSignInFailure: Bool { isCodexSignInExpired || hasRejectedCodexSignIn }
         /// OpenAI says the plan quota is used up but usage credits keep the account working.
         public var spendsUsageCredits: Bool = false
+        public var needsGrokKeyReplacement = false
+        public var grokKeyExpiresAt: Date? = nil
+        public var grokExtraUsageCredits: Double? = nil
         /// The provider lists a cyber access program for this login; nil when unknown.
         public var cyberAccess: Bool? = nil
         public var codexAgentPromptStatus: CodexAgentPromptStatus? = nil
@@ -387,6 +390,11 @@ public struct AccountOverview: Equatable, Sendable {
             account.isCodexSignInExpired = entry.provider == .openAI && report?.accessState.kind == .signInExpired
             account.hasRejectedCodexSignIn = entry.provider == .openAI && report?.accessState.kind == .signInRejected
             account.spendsUsageCredits = entry.provider == .openAI && report?.accessState.kind == .paidFallbackActive
+            if entry.provider == .grok, entry.isEnabled {
+                account.needsGrokKeyReplacement = report?.accessState.kind == .signInRejected
+                account.grokKeyExpiresAt = report?.credentialExpiresAt
+                if account.isReliable { account.grokExtraUsageCredits = report?.usageCredits?.balance }
+            }
             account.cyberAccess = report?.cyberAccess
             if entry.provider == .openAI, entry.isEnabled, !isSavedSnapshot, let report,
                report.status != .failure,

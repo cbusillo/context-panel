@@ -142,6 +142,9 @@ public struct ValidationGalleryFixtureAdapter: Sendable {
                     configuredAccountID: first.configuredAccountID,
                     accountName: first.accountName,
                     generatedAt: generatedAt,
+                    usageCredits: first.provider == .grok
+                        ? ProviderUsageCreditSummary(hasCredits: true, unlimited: false, balance: 12.5) : nil,
+                    credentialExpiresAt: first.provider == .grok ? generatedAt.addingTimeInterval(10 * 86_400) : nil,
                     status: reportStatus,
                     errorMessage: reportStatus == .failure ? "Sample provider refresh failed." : nil
                 )
@@ -195,6 +198,8 @@ public struct ValidationGalleryFixtureAdapter: Sendable {
             .anthropic
         case .google:
             .google
+        case .grok:
+            .grok
         }
     }
 
