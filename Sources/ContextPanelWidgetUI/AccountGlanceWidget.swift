@@ -165,19 +165,31 @@ struct AccountGlanceWidget: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(provider.accountDisplayName).font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(palette.provider(provider)).lineLimit(1)
+                    .foregroundStyle(palette.provider(provider)).lineLimit(1).layoutPriority(1)
+                if tight, !account.needsGrokKeyReplacement {
+                    if !horizon.isCurrent || account.state == .limited {
+                        Text(account.stateText).foregroundStyle(palette.secondary)
+                            .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1)
+                    } else if provider != .grok {
+                        Text(account.metadata.label).foregroundStyle(palette.secondary)
+                            .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1).truncationMode(.middle)
+                    }
+                }
                 Spacer(minLength: 2)
                 Text(weekPercent(horizon, account: account)).font(.system(size: 12, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(tight && !horizon.isCurrent ? palette.secondary : palette.primary).layoutPriority(1)
             }
             if provider == .grok {
                 if horizon.isCurrent, let reset = horizon.window.flatMap({ AccountTerms.reset($0, now: now) }) {
-                    let prefix = account.state == .limited ? account.stateText + " · " : ""
+                    let prefix = account.state == .limited && !tight ? account.stateText + " · " : ""
                     Text(prefix + AccountTerms.resets + " " + reset)
                         .font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.secondary).lineLimit(1)
                 }
                 if let notice = account.grokKeyNotice(now: now, compact: true) {
-                    Text(notice).font(.system(size: AccountTextSize.glanceMinimum)).foregroundStyle(palette.bad).lineLimit(1)
-                } else if !horizon.isCurrent {
+                    Text(notice).font(.system(size: AccountTextSize.glanceMinimum))
+                        .foregroundStyle(keyNoticeColor(account)).lineLimit(1)
+                }
+                if !tight, !horizon.isCurrent, !account.needsGrokKeyReplacement {
                     Text(account.stateText).font(.system(size: AccountTextSize.glanceMinimum))
                         .foregroundStyle(palette.secondary).lineLimit(1)
                 }
@@ -241,7 +253,7 @@ struct AccountGlanceWidget: View {
                             Text("Grok resets " + reset).foregroundStyle(palette.secondary)
                         }
                         if let notice = grok.grokKeyNotice(now: now, compact: true) {
-                            Text(notice).foregroundStyle(palette.bad)
+                            Text(notice).foregroundStyle(keyNoticeColor(grok))
                         }
                     }
                     .font(.system(size: AccountTextSize.glanceMinimum)).lineLimit(1)
@@ -368,7 +380,7 @@ struct AccountGlanceWidget: View {
             VStack(alignment: .leading, spacing: 0) {
                 let notice = account.grokKeyNotice(now: now, compact: true)
                 Text(notice ?? account.metadata.label).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    .foregroundStyle(notice == nil ? palette.primary : palette.bad)
+                    .foregroundStyle(notice == nil ? palette.primary : keyNoticeColor(account))
                 // "next" (or a quiet "use last") leads the second line so the name keeps the first line.
                 ViewThatFits(in: .horizontal) {
                     secondaryLine(account, horizon: horizon, next: next, showsTiming: true)
@@ -419,6 +431,11 @@ struct AccountGlanceWidget: View {
         let rest = Text((tag == nil || facts.isEmpty ? "" : " · ") + facts.joined(separator: " · ")).foregroundStyle(palette.secondary)
         return (tag.map { $0 + rest } ?? rest)
             .font(.system(size: AccountTextSize.glanceMinimum)).monospacedDigit().lineLimit(1)
+    }
+
+    private func keyNoticeColor(_ account: AccountOverview.Account) -> Color {
+        account.needsGrokKeyReplacement || account.grokKeyExpiresAt.map { $0 <= now } == true
+            ? palette.bad : palette.color(.low)
     }
 
     @ViewBuilder private func grokCredits(_ accounts: [AccountOverview.Account]) -> some View {

@@ -1358,7 +1358,9 @@ public struct CompanionSyncPublisher: Sendable {
         return CompanionSyncDocument(
             snapshot: snapshot,
             widgetDisplayPreferences: widgetPreferencesStore.load(),
-            observedBurnRates: observedBurnRates,
+            observedBurnRates: observedBurnRates.filter { id, _ in
+                localPresentation || !id.hasPrefix(Provider.grok.rawValue + ":")
+            },
             fastModeForecastSettings: fastModeForecastSettingsStore.load(),
             cloudKitUserScope: removalUserScope,
             accountDisplayMetadata: configuration.map {

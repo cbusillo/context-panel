@@ -293,36 +293,39 @@ public struct AccountConfigurationStore: Sendable {
             guard result.status != .failure else { throw AccountConfigurationMutationError.unreadableConfiguration }
             var document = result.document
             guard let account = document.accounts.first(where: { $0.id == id }) else { return document }
-            if let userScope, let previousScope = document.removalUserScope, previousScope != userScope {
-                document.removedDisplayIDs = []
-                document.removedDisplayDates = [:]
-            document.restoredDisplayDates = [:]
-            }
-            if let userScope { document.removalUserScope = userScope }
-            var removed = Set<String>()
-            let verified = storedSnapshot?.reports.filter { account.matchesProviderReport($0) && $0.sharedAccountIdentity != nil
-                && (userScope == nil || $0.sharedAccountIdentity?.userScope == nil || $0.sharedAccountIdentity?.userScope == userScope) } ?? []
-            if verified.isEmpty && !(storedSnapshot?.reports.contains(where: { account.matchesProviderReport($0) }) ?? false) { removed.insert(AccountDisplayMetadata.companionConfigurationID(account, publisherID: document.publisherID)) }
-            for report in verified {
-                if let identity = report.sharedAccountIdentity { removed.insert(AccountDisplayMetadata.safeID(report.provider, identity.accountID)) }
-            }
-            let membershipSnapshot = storedSnapshot ?? StoredUsageSnapshot(savedAt: now, snapshot: UsageSnapshot(generatedAt: now, limits: []), reports: [])
-            do {
-                for entry in AccountDisplayMetadata.companion(configuration: [account], stored: membershipSnapshot, now: now, publisherID: document.publisherID) {
-                    removed.insert(entry.id)
-                }
-            }
-            if userScope == nil {
-                document.pendingRemovedDisplayIDs = Array(Set(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+            if account.connectorKind == .grokWeeklyUsage {
+                try deleteGrokCredential?(id)
             } else {
-                document.removedDisplayIDs = Array(Set(document.removedDisplayIDs ?? []).union(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
-                document.pendingRemovedDisplayIDs = nil
+                if let userScope, let previousScope = document.removalUserScope, previousScope != userScope {
+                    document.removedDisplayIDs = []
+                    document.removedDisplayDates = [:]
+                    document.restoredDisplayDates = [:]
+                }
+                if let userScope { document.removalUserScope = userScope }
+                var removed = Set<String>()
+                let verified = storedSnapshot?.reports.filter { account.matchesProviderReport($0) && $0.sharedAccountIdentity != nil
+                    && (userScope == nil || $0.sharedAccountIdentity?.userScope == nil || $0.sharedAccountIdentity?.userScope == userScope) } ?? []
+                if verified.isEmpty && !(storedSnapshot?.reports.contains(where: { account.matchesProviderReport($0) }) ?? false) { removed.insert(AccountDisplayMetadata.companionConfigurationID(account, publisherID: document.publisherID)) }
+                for report in verified {
+                    if let identity = report.sharedAccountIdentity { removed.insert(AccountDisplayMetadata.safeID(report.provider, identity.accountID)) }
+                }
+                let membershipSnapshot = storedSnapshot ?? StoredUsageSnapshot(savedAt: now, snapshot: UsageSnapshot(generatedAt: now, limits: []), reports: [])
+                do {
+                    for entry in AccountDisplayMetadata.companion(configuration: [account], stored: membershipSnapshot, now: now, publisherID: document.publisherID) {
+                        removed.insert(entry.id)
+                    }
+                }
+                if userScope == nil {
+                    document.pendingRemovedDisplayIDs = Array(Set(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+                } else {
+                    document.removedDisplayIDs = Array(Set(document.removedDisplayIDs ?? []).union(document.pendingRemovedDisplayIDs ?? []).union(removed)).sorted()
+                    document.pendingRemovedDisplayIDs = nil
+                }
+                for key in removed { document.removedDisplayDates = (document.removedDisplayDates ?? [:]).merging([key: now]) { max($0, $1) } }
             }
-            for key in removed { document.removedDisplayDates = (document.removedDisplayDates ?? [:]).merging([key: now]) { max($0, $1) } }
             document.accounts.removeAll { $0.id == id }
             if !document.removedAccountIDs.contains(id) { document.removedAccountIDs.append(id) }
             document.updatedAt = now
-            if account.connectorKind == .grokWeeklyUsage { try deleteGrokCredential?(id) }
             try save(document)
             return document
         }

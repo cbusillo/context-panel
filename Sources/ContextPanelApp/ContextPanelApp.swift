@@ -667,7 +667,9 @@ struct SettingsPane: View {
                             } else if account.connectorKind == .grokWeeklyUsage {
                                 let summary = model.authorizationSummary(for: account, storedSnapshot: appModel.storedSnapshot)
                                 Text(summary.text).font(.caption).foregroundStyle(CPTheme.statusColor(summary.status))
-                                Button(model.hasSavedAuthorization(account) ? AccountTerms.replaceGrokKey : "Add Grok key") {
+                                let keyAction = summary.status == .failure ? AccountTerms.replaceGrokKey
+                                    : model.hasSavedAuthorization(account) ? "Change Grok key" : "Add Grok key"
+                                Button(keyAction) {
                                     grokKeyAccount = account
                                 }
                             } else if account.connectorKind == .googleAntigravityQuota {
@@ -2703,7 +2705,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
             let report = storedSnapshot?.reports.filter { account.matchesProviderReport($0) }
                 .max { $0.generatedAt < $1.generatedAt }
             if report?.accessState.kind == .signInRejected {
-                return SettingsAccountRefreshSummary(text: AccountTerms.replaceGrokKey, status: .failure)
+                return SettingsAccountRefreshSummary(text: "Key rejected", status: .failure)
             }
             let saved = hasSavedAuthorization(account)
             return SettingsAccountRefreshSummary(text: saved ? "Key saved" : "Key required",
@@ -4326,6 +4328,7 @@ private struct ReconnectAccountRow: View {
     private var statusText: String {
         if account.connectorKind == .grokWeeklyUsage {
             if settingsModel.needsAuthorization(account) { return "Add a Grok Build key to read usage." }
+            if attentionReport?.accessState.kind == .signInRejected { return "Grok rejected the saved key." }
             return attentionReport?.userFacingErrorMessage ?? "Manage the Grok key in Settings."
         }
         if settingsModel.needsAuthorization(account) {

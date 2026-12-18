@@ -99,11 +99,14 @@ private let account = LocalProviderAccountConfiguration(
     #expect(row.remainingFraction == 0.75)
     #expect(row.grokKeyExpiresAt == expiry)
     #expect(row.grokExtraUsageCredits == 5)
-    #expect(publisher.publish(storedSnapshot: stored, publishedAt: now).succeeded)
+    let pool = try #require(stored.snapshot.mainLimitSummaries.only)
+    let rate = ObservedBurnRate(limitID: pool.id, unitsPerHour: 2, observedDurationHours: 2, sampleCount: 1)
+    #expect(publisher.publish(storedSnapshot: stored, publishedAt: now, observedBurnRates: [pool.id: rate]).succeeded)
     let exported = try #require(sync.load(policy: .appDefault(maximumAge: SnapshotFreshness.appMaximumAge), now: now).document)
     #expect(exported.snapshot.limits.isEmpty)
     #expect(exported.snapshot.providerStatuses.isEmpty)
     #expect(exported.accountDisplayMetadata?.isEmpty == true)
+    #expect(exported.observedBurnRates.isEmpty)
 }
 
 @Test func removingGrokKeepsMembershipIfKeychainRejectsDeletion() async throws {
@@ -125,6 +128,8 @@ private let account = LocalProviderAccountConfiguration(
         #expect(id == account.id)
     }
     #expect(result?.accounts.isEmpty == true)
+    #expect(result?.globalRemovedDisplayIDs.isEmpty == true)
+    #expect(result?.removedDisplayDates?.isEmpty != false)
 }
 
 private func grokConnector(_ http: GrokTestHTTP) -> GrokWeeklyUsageConnector {
