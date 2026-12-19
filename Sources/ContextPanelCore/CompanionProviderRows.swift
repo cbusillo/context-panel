@@ -56,7 +56,7 @@ extension KeyedDecodingContainer {
         guard original != nil || additional != nil else { return nil }
         var rows = original?.compactMap(\.row) ?? []
         for entry in additional ?? [] {
-            guard let row = entry.row.row else { continue }
+            guard let row = entry.row?.row else { continue }
             rows.insert(row, at: min(max(0, entry.position), rows.count))
         }
         return rows
@@ -83,5 +83,19 @@ private struct KnownProviderRow<Row: CompanionProviderRow>: Codable {
 
 private struct AdditionalProviderRow<Row: CompanionProviderRow>: Codable {
     let position: Int
-    let row: KnownProviderRow<Row>
+    let row: KnownProviderRow<Row>?
+
+    private enum CodingKeys: String, CodingKey { case position, row }
+
+    init(position: Int, row: KnownProviderRow<Row>) {
+        self.position = position
+        self.row = row
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        position = try container.decode(Int.self, forKey: .position)
+        // A newer shape in these optional fields must never hide the main readings.
+        row = try? container.decode(KnownProviderRow<Row>.self, forKey: .row)
+    }
 }

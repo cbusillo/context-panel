@@ -271,7 +271,8 @@ private final class WatchSyncModel {
             snapshot = loadedSnapshot
             displayPreferences = WidgetDisplayPreferences.companionEffectivePreferences(
                 localOverride: loaded.displayPreferences,
-                synced: loaded.result.document?.widgetDisplayPreferences
+                synced: loaded.result.document?.widgetDisplayPreferences,
+                document: loaded.result.document
             )
             if WatchComplicationTimelineReloadPolicy.shouldReload(after: loaded) {
                 WidgetCenter.shared.reloadTimelines(ofKind: ContextPanelWatchWidgetIdentity.kind)

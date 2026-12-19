@@ -1,3 +1,5 @@
+import ContextPanelTVSupport
+import ContextPanelWatchSupport
 import Foundation
 import Testing
 @testable import ContextPanelCore
@@ -47,6 +49,21 @@ func companionPayloadSkipsFutureProvidersWithoutDroppingKnownRows(groupedLaunche
     #expect(decoded.widgetDisplayPreferences.mainLimits == WidgetDisplayPreferences.defaultPreferences.mainLimits)
 }
 
+@Test func companionPayloadKeepsLegacyRowsWhenAdditionalProviderUsesANewerRowShape() throws {
+    let document = companionProviderDocument(groupedLaunches: true)
+    let payload = try CompanionSyncPayloadCodec.encode(document)
+    var json = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+    var metadata = try #require(json["additionalAccountDisplayMetadata"] as? [[String: Any]])
+    var grok = try #require(metadata.first?["row"] as? [String: Any])
+    grok["agentUse"] = "future-value"
+    metadata[0]["row"] = grok
+    json["additionalAccountDisplayMetadata"] = metadata
+
+    let decoded = try CompanionSyncPayloadCodec.decode(JSONSerialization.data(withJSONObject: json))
+    #expect(decoded.accountDisplayMetadata?.map(\.provider) == [.openAI])
+    #expect(decoded.snapshot.limits == document.snapshot.limits)
+}
+
 @Test func companionWidgetSettingsOfferGrokForSyncedAccountsAndPreserveHiddenChoice() throws {
     let document = companionProviderDocument(groupedLaunches: true)
     let payload = try CompanionSyncPayloadCodec.encode(document)
@@ -68,6 +85,12 @@ func companionPayloadSkipsFutureProvidersWithoutDroppingKnownRows(groupedLaunche
     let accounts = widget.accountOverview(now: loaded.snapshot.publishedAt)
     #expect(accounts.accounts.contains { $0.metadata.provider == .grok })
     #expect(accounts.widgetPicks.contains { $0.provider == .grok && $0.account != nil })
+
+    let watchRows = WatchLimitDisplay.mainLaneRows(from: widget, preferences: preferences,
+        maximumCount: preferences.mainLimits.count)
+    #expect(watchRows.contains { $0.provider == .grok && $0.remainingText == "66%" })
+    let tv = TVTopShelfDocument(snapshot: widget, mode: .countsOnly, now: loaded.snapshot.publishedAt)
+    #expect(tv.renderedCards.contains { $0.provider == .grok && $0.remainingPercent == 66 })
 }
 
 private func companionProviderDocument(groupedLaunches: Bool) -> CompanionSyncDocument {

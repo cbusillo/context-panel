@@ -63,14 +63,17 @@ public struct WidgetDisplayPreferences: Codable, Equatable, Sendable {
         synced: WidgetDisplayPreferences?,
         document: CompanionSyncDocument? = nil
     ) -> WidgetDisplayPreferences {
-        var preferences = localOverride ?? synced ?? .defaultPreferences
+        let preferences = localOverride ?? synced ?? .defaultPreferences
         let hasGrok = document?.snapshot.limits.contains { $0.provider == .grok } == true
             || document?.snapshot.providerStatuses.contains { $0.provider == .grok } == true
             || document?.accountDisplayMetadata?.contains { $0.provider == .grok } == true
-        let hasWeeklyOption = preferences.mainLimits.contains { $0.provider == .grok && $0.window == .weekly }
-        if hasGrok && !hasWeeklyOption {
-            preferences.setMainLimit(provider: .grok, window: .weekly, isVisible: true)
-        }
+        return preferences.includingGrokWeeklyOption(when: hasGrok)
+    }
+
+    public func includingGrokWeeklyOption(when hasGrok: Bool) -> WidgetDisplayPreferences {
+        guard hasGrok, !mainLimits.contains(where: { $0.provider == .grok && $0.window == .weekly }) else { return self }
+        var preferences = self
+        preferences.setMainLimit(provider: .grok, window: .weekly, isVisible: true)
         return preferences
     }
 

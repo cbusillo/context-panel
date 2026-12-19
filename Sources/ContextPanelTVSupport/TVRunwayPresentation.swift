@@ -218,6 +218,7 @@ public struct TVProviderRunwaySection: Equatable, Identifiable, Sendable {
                     && !$0.isMainLimit
                     && !summarizedLimitIDs.contains($0.id)
             }
+        let preferences = preferences.includingGrokWeeklyOption(when: provider == .grok)
         let selection = preferences.mainLimitAnswerSelection(
             from: mainSummaries,
             provider: provider
