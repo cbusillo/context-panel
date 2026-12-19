@@ -898,7 +898,8 @@ private final class CompanionSyncModel {
             }
             let effectiveDisplayPreferences = WidgetDisplayPreferences.companionEffectivePreferences(
                 localOverride: localDisplayPreferences,
-                synced: presentationDocument?.widgetDisplayPreferences ?? loaded.document?.widgetDisplayPreferences
+                synced: presentationDocument?.widgetDisplayPreferences ?? loaded.document?.widgetDisplayPreferences,
+                document: loaded.document
             )
             let loadedSignature = CompanionWidgetRenderSignature(
                 result: loaded,

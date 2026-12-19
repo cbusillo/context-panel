@@ -53,6 +53,34 @@ public struct CompanionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+extension CompanionSnapshot {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, generatedAt, publishedAt, limits, providerStatuses, promptCacheSummaries
+        case additionalLimits, additionalProviderStatuses, additionalPromptCacheSummaries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        generatedAt = try container.decode(Date.self, forKey: .generatedAt)
+        publishedAt = try container.decode(Date.self, forKey: .publishedAt)
+        limits = try container.decodeProviderRows(CompanionLimit.self, forKey: .limits, additionalKey: .additionalLimits, required: true) ?? []
+        providerStatuses = try container.decodeProviderRows(CompanionProviderStatus.self, forKey: .providerStatuses, additionalKey: .additionalProviderStatuses, required: true) ?? []
+        promptCacheSummaries = try container.decodeProviderRows(CompanionPromptCacheSummary.self, forKey: .promptCacheSummaries, additionalKey: .additionalPromptCacheSummaries, required: true) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(generatedAt, forKey: .generatedAt)
+        try container.encode(publishedAt, forKey: .publishedAt)
+        try container.encodeProviderRows(limits, forKey: .limits, additionalKey: .additionalLimits)
+        try container.encodeProviderRows(providerStatuses, forKey: .providerStatuses, additionalKey: .additionalProviderStatuses)
+        try container.encodeProviderRows(promptCacheSummaries, forKey: .promptCacheSummaries, additionalKey: .additionalPromptCacheSummaries)
+    }
+}
+
+
 public struct CompanionSyncDocument: Codable, Equatable, Sendable {
     public static let schemaVersion = 1
 
@@ -86,6 +114,7 @@ public struct CompanionSyncDocument: Codable, Equatable, Sendable {
         case accountIdentityAliases
         case accountRemovalDates
         case accountRestorationDates
+        case additionalAccountRetentionStates, additionalAccountDisplayMetadata, additionalAccountIdentityAliases
     }
 
     public init(
@@ -161,15 +190,12 @@ public struct CompanionSyncDocument: Codable, Equatable, Sendable {
             forKey: .observedBurnRates
         ) ?? [:]
         fastModeForecastSettings = try container.decode(FastModeForecastSettings.self, forKey: .fastModeForecastSettings)
-        accountRetentionStates = try container.decodeIfPresent(
-            [CompanionAccountRetentionState].self,
-            forKey: .accountRetentionStates
-        )
-        accountDisplayMetadata = try container.decodeIfPresent([AccountDisplayMetadata].self, forKey: .accountDisplayMetadata)
+        accountRetentionStates = try container.decodeProviderRows(CompanionAccountRetentionState.self, forKey: .accountRetentionStates, additionalKey: .additionalAccountRetentionStates)
+        accountDisplayMetadata = try container.decodeProviderRows(AccountDisplayMetadata.self, forKey: .accountDisplayMetadata, additionalKey: .additionalAccountDisplayMetadata)
         removedDisplayIDs = try container.decodeIfPresent([String].self, forKey: .removedDisplayIDs)
         accountBurnRates = try container.decodeIfPresent([String: [String: ObservedBurnRate]].self, forKey: .accountBurnRates)
         launchEvidence = try container.decodeIfPresent(UseNextEvidence.self, forKey: .launchEvidence)
-        accountIdentityAliases = try? container.decode([CompanionAccountIdentityAlias].self, forKey: .accountIdentityAliases)
+        accountIdentityAliases = try? container.decodeProviderRows(CompanionAccountIdentityAlias.self, forKey: .accountIdentityAliases, additionalKey: .additionalAccountIdentityAliases)
         accountRemovalDates = try container.decodeIfPresent([String: Date].self, forKey: .accountRemovalDates)
         accountRestorationDates = try container.decodeIfPresent([String: Date].self, forKey: .accountRestorationDates)
         cloudKitUserScope = try container.decodeIfPresent(
@@ -177,6 +203,25 @@ public struct CompanionSyncDocument: Codable, Equatable, Sendable {
             forKey: .cloudKitUserScope
         )
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(snapshot, forKey: .snapshot)
+        try container.encode(widgetDisplayPreferences, forKey: .widgetDisplayPreferences)
+        try container.encode(observedBurnRates, forKey: .observedBurnRates)
+        try container.encode(fastModeForecastSettings, forKey: .fastModeForecastSettings)
+        try container.encodeIfPresent(cloudKitUserScope, forKey: .cloudKitUserScope)
+        try container.encodeProviderRows(accountRetentionStates, forKey: .accountRetentionStates, additionalKey: .additionalAccountRetentionStates)
+        try container.encodeProviderRows(accountDisplayMetadata, forKey: .accountDisplayMetadata, additionalKey: .additionalAccountDisplayMetadata)
+        try container.encodeIfPresent(removedDisplayIDs, forKey: .removedDisplayIDs)
+        try container.encodeIfPresent(accountBurnRates, forKey: .accountBurnRates)
+        try container.encodeIfPresent(launchEvidence, forKey: .launchEvidence)
+        try container.encodeProviderRows(accountIdentityAliases, forKey: .accountIdentityAliases, additionalKey: .additionalAccountIdentityAliases)
+        try container.encodeIfPresent(accountRemovalDates, forKey: .accountRemovalDates)
+        try container.encodeIfPresent(accountRestorationDates, forKey: .accountRestorationDates)
+    }
+
 
     public func bound(to scope: CompanionCloudKitUserScope) -> CompanionSyncDocument {
         CompanionSyncDocument(

@@ -145,7 +145,8 @@ private enum WatchWidgetLoadQueue {
             ),
             displayPreferences: WidgetDisplayPreferences.companionEffectivePreferences(
                 localOverride: loaded.displayPreferences,
-                synced: result.document?.widgetDisplayPreferences
+                synced: result.document?.widgetDisplayPreferences,
+                document: result.document
             )
         )
     }

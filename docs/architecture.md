@@ -306,6 +306,12 @@ account IDs, local notes, auth paths, provider error strings, webhook secrets,
 tokens, and raw provider responses. Companion sync transports must publish this
 safe projection or a stricter descendant, not `StoredUsageSnapshot`.
 
+The original companion payload fields carry OpenAI, Anthropic, and Google so
+older installed builds can keep decoding and refreshing the same CloudKit
+record. New providers use optional fields in that record and its presentation
+preferences. Current readers combine the fields and skip rows for providers
+they do not recognize. This needs no device inventory or schema migration.
+
 CloudKit is the remote companion transport. Companion apps load the
 Mac-published CloudKit record when available and mirror the sanitized companion
 document into their local App Group store. Every usage document, presentation

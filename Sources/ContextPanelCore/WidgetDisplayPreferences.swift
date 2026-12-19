@@ -32,7 +32,7 @@ public struct WidgetDisplayPreferences: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case mainLimits
+        case mainLimits, additionalMainLimits
     }
 
     public init(mainLimits: [WidgetMainLimitPreference]) {
@@ -43,7 +43,15 @@ public struct WidgetDisplayPreferences: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        mainLimits = Self.normalized(try container.decode([WidgetMainLimitPreference].self, forKey: .mainLimits))
+        mainLimits = Self.normalized(try container.decodeProviderRows(
+            WidgetMainLimitPreference.self, forKey: .mainLimits, additionalKey: .additionalMainLimits, required: true
+        ) ?? [])
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encodeProviderRows(mainLimits, forKey: .mainLimits, additionalKey: .additionalMainLimits)
     }
 
     public static var defaultPreferences: WidgetDisplayPreferences {
@@ -52,9 +60,21 @@ public struct WidgetDisplayPreferences: Codable, Equatable, Sendable {
 
     public static func companionEffectivePreferences(
         localOverride: WidgetDisplayPreferences?,
-        synced: WidgetDisplayPreferences?
+        synced: WidgetDisplayPreferences?,
+        document: CompanionSyncDocument? = nil
     ) -> WidgetDisplayPreferences {
-        localOverride ?? synced ?? .defaultPreferences
+        let preferences = localOverride ?? synced ?? .defaultPreferences
+        let hasGrok = document?.snapshot.limits.contains { $0.provider == .grok } == true
+            || document?.snapshot.providerStatuses.contains { $0.provider == .grok } == true
+            || document?.accountDisplayMetadata?.contains { $0.provider == .grok } == true
+        return preferences.includingGrokWeeklyOption(when: hasGrok)
+    }
+
+    public func includingGrokWeeklyOption(when hasGrok: Bool) -> WidgetDisplayPreferences {
+        guard hasGrok, !mainLimits.contains(where: { $0.provider == .grok && $0.window == .weekly }) else { return self }
+        var preferences = self
+        preferences.setMainLimit(provider: .grok, window: .weekly, isVisible: true)
+        return preferences
     }
 
     public func preference(for summary: MainLimitSummary) -> WidgetMainLimitPreference? {
