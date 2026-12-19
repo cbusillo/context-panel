@@ -640,7 +640,7 @@ struct SettingsPane: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .fixedSize()
-                                Text("Last saves some usage for your own apps.")
+                                Text(AccountTerms.useLastExplanation)
                                     .font(.caption)
                                     .foregroundStyle(CPTheme.secondaryText)
                             }

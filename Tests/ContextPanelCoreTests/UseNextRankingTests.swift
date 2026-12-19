@@ -201,9 +201,10 @@ func expiredCodexModelWaitNoteEndsAtItsOwnReset(resetHours: Double) throws {
     #expect(entry.notes.contains { $0.contains(model.label) } == (resetHours > 0))
 }
 
-@Test func savedBurnDoesNotSizePersonalReserveOrProviderReceiptEstimates() throws {
+@Test(arguments: [100.0, -1])
+func savedBurnCannotMakeAnUnreadableCushionSpendableOrPriceLaunches(_ resetHours: Double) throws {
     let healthy = Fixture(name: "healthy", weeklyUsed: 50, resetHours: 20, burn: 0.2)
-    let saved = Fixture(name: "saved", weeklyUsed: 20, resetHours: 100, burn: 50,
+    let saved = Fixture(name: "saved", weeklyUsed: 20, resetHours: resetHours, burn: 50,
                         signInExpired: true, observedAgo: 7_200)
     let evidence = UseNextEvidence(receipts: [healthy, saved].map {
         LaunchReceipt(provider: .openAI, accountID: $0.id, launchedAt: rankNow.addingTimeInterval(-60))
@@ -215,7 +216,8 @@ func expiredCodexModelWaitNoteEndsAtItsOwnReset(resetHours: Double) throws {
     var personal = saved
     personal.useLast = true
     let entry = try #require(ranking([healthy, personal]).entry(personal))
-    #expect(entry.reserve == UseNextRanking.useLastFloor)
+    #expect(entry.reserve == entry.remaining)
+    #expect(!entry.canLaunch)
 }
 
 private extension UseNextRanking {
@@ -330,8 +332,8 @@ private extension UseNextRanking {
     #expect(ranking([account, free]).useNextAccountID == free.id)
 }
 
-// #1213: launches are never refused or delayed only because earlier launches are not yet in a reading.
-@Test func pendingLaunchesNeverHoldBackALaunchableAccount() throws {
+// #1213: ordinary accounts stay available while earlier launches are awaiting a reading.
+@Test func pendingLaunchesNeverHoldBackAnOrdinaryAccount() throws {
     let account = Fixture(name: "pending", weeklyUsed: 90, resetHours: 100, burn: 1)
     let receipts = (1...3).map { LaunchReceipt(provider: .openAI, accountID: account.id, launchedAt: rankNow.addingTimeInterval(-Double($0) * 10)) }
     let result = ranking([account], evidence: UseNextEvidence(receipts: receipts))
@@ -528,10 +530,11 @@ private extension UseNextRanking {
     #expect(together.useNextAccountID == other.id)
     #expect(together.entry(personal)?.targetPointsPerHour == 0)
     #expect(together.entry(personal)?.depleteBy == nil)
-    let alone = ranking([personal])
-    #expect(alone.useNextAccountID == personal.id)
-    #expect(alone.entry(personal)?.reserve == 0)
-    #expect(alone.entry(personal)?.depleteBy == rankNow.addingTimeInterval(5 * hour))
+    let empty = Fixture(name: "empty", weeklyUsed: 100, resetHours: 100)
+    let lastWithQuota = ranking([personal, empty])
+    #expect(lastWithQuota.useNextAccountID == personal.id)
+    #expect(lastWithQuota.entry(personal)?.reserve == 0)
+    #expect(lastWithQuota.entry(personal)?.depleteBy == rankNow.addingTimeInterval(5 * hour))
 }
 
 @Test func accountStrategyIncludesOtherQuotaNeededBeforeProtectedCreditsCanBeSpent() throws {
@@ -853,28 +856,54 @@ private extension UseNextRanking {
     #expect(result.nextCapacityAt == rankNow.addingTimeInterval(10 * hour))
 }
 
-// Demand at or above capacity: last longest first, use-last only after the rest.
-// Amendment Q61: the use-last cushion is the Director's own measured use, with a 3-point floor.
-@Test func useLastCushionIsMeasuredPersonalUseWithAFloor() throws {
-    let agentOnly = Fixture(name: "agents", weeklyUsed: 10, resetHours: 80, burn: 1)
+@Test(arguments: [0, 1, 104])
+func receiptCountsCannotChangeTheUseLastCushion(_ count: Int) throws {
+    let other = Fixture(name: "agents", weeklyUsed: 10, resetHours: 80, burn: 1)
     let personal = Fixture(name: "personal", weeklyUsed: 10, resetHours: 100, burn: 0.6, useLast: true)
-    // No receipts: all of its burn is personal.
-    let view = overview([agentOnly, personal])
-    let choice = view.useNextRanking(provider: .openAI)
-    #expect(abs((choice.entry(personal)?.reserve ?? 0) - 60) < 0.01)
-    #expect(choice.useNextAccountID == agentOnly.id)
-    let reason = try #require(AccountTerms.useNextReason(choice, overview: view))
-    #expect(!reason.contains(personal.name))
+    let receipts = [other] + Array(repeating: personal, count: count)
+    let evidence = UseNextEvidence(receipts: receipts.map {
+        LaunchReceipt(provider: .openAI, accountID: $0.id, launchedAt: rankNow.addingTimeInterval(-hour))
+    })
+    let entry = try #require(ranking([other, personal], evidence: evidence).entry(personal))
+    #expect(abs(try #require(entry.reserve) - 60) < 0.01)
+}
 
-    // Receipts: the other account measures 24 points per launch, which explains all of this account's burn.
-    let receipts = [agentOnly, personal].map { LaunchReceipt(provider: .openAI, accountID: $0.id, launchedAt: rankNow.addingTimeInterval(-hour)) }
-    let attributed = ranking([agentOnly, personal], evidence: UseNextEvidence(receipts: receipts, readingTimes: [rankNow]))
-    // 0.6 observed − 1 launch × 24 points ÷ 24 hours = 0 personal: the floor applies.
-    #expect(attributed.entry(personal)?.reserve == UseNextRanking.useLastFloor)
+@Test func aQuietDayCannotEraseTheWeekToDateCushion() throws {
+    let personal = Fixture(name: "personal", weeklyUsed: 40, resetHours: 96, burn: 0, useLast: true)
+    let other = Fixture(name: "agents", weeklyUsed: 5, resetHours: 120, burn: 0)
+    let entry = try #require(ranking([personal, other]).entry(personal))
+    let elapsed = UseNextRanking.weekHours - 96
+    #expect(abs(try #require(entry.reserve) - 40.0 / elapsed * 96) < 0.001)
+    #expect(entry.canLaunch)
+}
 
-    // Near the end of the window the cushion shrinks to the floor, so it lands near zero.
-    let ending = Fixture(name: "ending", weeklyUsed: 80, resetHours: 2, burn: 0.6, useLast: true)
-    #expect(ranking([agentOnly, ending]).entry(ending)?.reserve == UseNextRanking.useLastFloor)
+@Test func missingPaceHoldsTheBalanceWhileMeasuredZeroHoldsTheFloor() throws {
+    var personal = Fixture(name: "personal", weeklyUsed: 0, resetHours: nil, useLast: true)
+    let other = Fixture(name: "agents", weeklyUsed: 10, resetHours: 80, burn: 1)
+    let unread = try #require(ranking([personal, other]).entry(personal))
+    #expect(unread.reserve == 100)
+    #expect(!unread.canLaunch)
+
+    personal.burn = 0
+    let measured = try #require(ranking([personal, other]).entry(personal))
+    #expect(measured.reserve == UseNextRanking.useLastFloor)
+    #expect(measured.canLaunch)
+}
+
+@Test func anEarlierResetSpendsRealSurplusButProjectedPicksStopAtTheCushion() throws {
+    let personal = Fixture(name: "personal", weeklyUsed: 25, resetHours: 8, burn: 3.125, useLast: true)
+    var other = Fixture(name: "agents", weeklyUsed: 25, resetHours: 80, burn: 25.0 / 24)
+    let receipt = LaunchReceipt(provider: .openAI, accountID: other.id, launchedAt: rankNow.addingTimeInterval(-hour))
+    let evidence = UseNextEvidence(receipts: [receipt])
+
+    let result = ranking([other, personal], evidence: evidence)
+    #expect(result.entry(personal)?.reserve == 25)
+    let surplusPicks = [personal.id, personal.id]
+    #expect(result.launchOrder.prefix(surplusPicks.count + 1).elementsEqual(surplusPicks + [other.id]))
+    #expect(result.launchOrder.dropFirst(surplusPicks.count).allSatisfy { $0 == other.id })
+
+    other.fiveHourUsed = 100
+    #expect(ranking([other, personal], evidence: evidence).launchOrder == surplusPicks)
 }
 
 @Test func providerRoomNamesSpareOnPaceAndShortAndOrdersSoonerRoomFirst() throws {
@@ -977,15 +1006,60 @@ private extension UseNextRanking {
     #expect(ranking([last, otherNever]).useNextAccountID == last.id)
 }
 
-// Every launch on the marked account leaves launch cost unmeasured; its cushion must not collapse to the floor.
-@Test func useLastCushionHoldsItsUseWhileLaunchCostIsUnmeasured() throws {
-    let personal = Fixture(name: "personal", weeklyUsed: 9, resetHours: 150, burn: 0.7, useLast: true)
-    let others = ["one", "two"].map { Fixture(name: $0, weeklyUsed: 1, resetHours: 150.3, burn: 0) }
-    let receipts = (1...10).map { LaunchReceipt(provider: .openAI, accountID: personal.id,
-                                                launchedAt: rankNow.addingTimeInterval(-Double($0) * hour)) }
-    let result = ranking([personal] + others, evidence: UseNextEvidence(receipts: receipts, readingTimes: [rankNow]))
-    #expect(result.useNextAccountID != personal.id)
-    #expect(result.entry(personal)?.reserve == 91)
+@Test func manySmallLaunchesCannotEraseTheDirectorsCushionOnAnySharedSurface() throws {
+    let personal = Fixture(name: "personal", provider: .anthropic, weeklyUsed: 90, resetHours: 24.5, burn: 0.68, useLast: true)
+    let other = Fixture(name: "agents", provider: .anthropic, weeklyUsed: 20, resetHours: 101, burn: 0.25)
+    let fixtures = [personal, other]
+    let receipts = fixtures.flatMap { fixture in
+        (1...(fixture.useLast ? 104 : 5)).map { index in
+            LaunchReceipt(provider: fixture.provider, accountID: fixture.id,
+                launchedAt: rankNow.addingTimeInterval(-hour - Double(index)))
+        }
+    }
+    let evidence = UseNextEvidence(receipts: receipts)
+    let app = overview(fixtures, evidence: evidence)
+    let stored = StoredUsageSnapshot(savedAt: rankNow,
+        snapshot: UsageSnapshot(generatedAt: rankNow, limits: fixtures.flatMap { $0.limits(now: rankNow) }),
+        reports: fixtures.map { $0.report(now: rankNow) })
+    let configuration = AccountConfigurationDocument(updatedAt: rankNow, accounts: fixtures.map {
+        LocalProviderAccountConfiguration(id: $0.name, provider: .anthropic, connectorKind: .claudeOAuthUsage,
+            displayName: $0.name, agentUse: $0.useLast ? .last : nil)
+    })
+    let history = [3.0, 1.5].map { hoursAgo in
+        let date = rankNow.addingTimeInterval(-hoursAgo * hour)
+        let earlier = fixtures.map { fixture in
+            var reading = fixture
+            reading.resetHours = fixture.resetHours.map { $0 + hoursAgo }
+            reading.weeklyUsed = fixture.weeklyUsed.map { $0 - (fixture.useLast ? Int((hoursAgo * 0.68).rounded()) : 1) }
+            return reading
+        }
+        return StoredUsageSnapshot(savedAt: date,
+            snapshot: UsageSnapshot(generatedAt: date, limits: earlier.flatMap { $0.limits(now: date) }),
+            reports: earlier.map { $0.report(now: date) })
+    }
+    let agent = AgentAccountSnapshot(configuration: configuration, stored: stored, history: history + [stored],
+        now: rankNow, receipts: receipts)
+    let widget = WidgetSnapshot(state: .ready, generatedAt: rankNow,
+        limits: stored.snapshot.limits, reports: stored.reports, status: .healthy, message: "",
+        accountDisplayMetadata: app.accounts.map(\.metadata),
+        accountBurnRates: Dictionary(uniqueKeysWithValues: fixtures.map { ($0.name, $0.rates(now: rankNow)) }),
+        launchEvidence: evidence).accountOverview(now: rankNow, widgetsOnly: true)
+
+    #expect(agent.answers.useNext.first?.accountID == other.id)
+    #expect(widget.widgetPicks.first?.account?.id == other.id)
+    #expect(widget.widgetPicks.first?.isRecommendation == true)
+    let rankings = [app.useNextRanking(provider: .anthropic), widget.useNextRanking(provider: .anthropic),
+                    try #require(agent.ranking.first { $0.provider == .anthropic })]
+    for result in rankings {
+        let held = try #require(result.entry(personal))
+        #expect(!held.burnEstimated)
+        #expect(abs(try #require(held.reserve) - 10) < 0.001)
+        #expect(held.availablePoints == 0)
+        #expect(held.targetPointsPerHour == 0)
+        #expect(!held.canLaunch)
+        #expect(result.useNextAccountID == other.id)
+        #expect(!result.launchOrder.contains(personal.id))
+    }
 }
 
 @Test func deadlinesWithinAnHourTieAndPreferTheLargerAllowance() {

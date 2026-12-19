@@ -99,6 +99,13 @@ struct AccountGlanceWidget: View {
 
     private var nextUpWord: String { AccountTerms.useNext.lowercased() }
 
+    private func useLastHint(_ provider: Provider, in overview: AccountOverview) -> String {
+        let ranking = overview.useNextRanking(provider: provider)
+        guard let entry = ranking.entries.first(where: { ($0.reserve ?? 0) > 0 }),
+              let reserve = entry.reserve else { return "" }
+        return "\(AccountTerms.useLast) holds \(AccountNumbers.percentWithSign(reserve / 100)) on \(entry.label) for you until its reset."
+    }
+
     // MARK: Small
 
     /// One row per provider: its name in its hue, the account to use next and its week left; the
@@ -216,6 +223,7 @@ struct AccountGlanceWidget: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(account.glanceAccessibilityText(now: now, isNext: isNext))
+        .accessibilityHint(useLastHint(provider, in: overview))
     }
 
     // MARK: Medium
@@ -312,7 +320,8 @@ struct AccountGlanceWidget: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(account.map { $0.glanceAccessibilityText(now: now, isNext: isNext) }
                             ?? [provider.accountDisplayName, AccountTerms.noEligibleAccount, coverage.line].joined(separator: ", "))
-        .cpwNavigationHint(account == nil ? "Opens Context Panel" : "Opens this account")
+        .cpwNavigationHint([account == nil ? "Opens Context Panel." : "Opens this account.",
+                            useLastHint(provider, in: overview)].filter { !$0.isEmpty }.joined(separator: " "))
     }
 
     // MARK: Large
@@ -362,6 +371,7 @@ struct AccountGlanceWidget: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([total.provider.accountDisplayName, summary.line, summary.banked].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint(useLastHint(total.provider, in: overview))
             ForEach(members) { account in
                 CPWNavigationLink(destination: links.account(account.metadata.provider, id: account.id)) {
                     largeRow(account, overview: overview)
