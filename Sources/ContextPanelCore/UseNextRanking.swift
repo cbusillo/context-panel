@@ -157,20 +157,21 @@ public struct UseNextEvidence: Codable, Equatable, Sendable {
             })
     }
 
-    private enum CodingKeys: String, CodingKey { case launches, receipts, readingTimes, accountReadingTimes, usesObservationTimes, credits }
+    private enum CodingKeys: String, CodingKey { case launches, additionalLaunches, receipts, additionalReceipts, readingTimes, accountReadingTimes, usesObservationTimes, credits }
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if let groups = try container.decodeIfPresent([String: [String: [String: Date]]].self, forKey: .launches) {
-            receipts = try groups.sorted { $0.key < $1.key }.flatMap { provider, accounts -> [LaunchReceipt] in
-                guard let provider = Provider(rawValue: provider) else {
-                    throw DecodingError.dataCorruptedError(forKey: .launches, in: container, debugDescription: "Unknown launch provider")
-                }
+            let additional = try container.decodeIfPresent([String: [String: [String: Date]]].self, forKey: .additionalLaunches) ?? [:]
+            receipts = groups.merging(additional) { original, _ in original }.sorted { $0.key < $1.key }.flatMap { provider, accounts -> [LaunchReceipt] in
+                guard let provider = Provider(rawValue: provider) else { return [] }
                 return accounts.sorted { $0.key < $1.key }.flatMap { id, events in
                     events.sorted { $0.key < $1.key }.map { LaunchReceipt(provider: provider, accountID: id,
                         launchedAt: $0.value, receiptID: $0.key) }
                 }
             }
-        } else { receipts = try container.decodeIfPresent([LaunchReceipt].self, forKey: .receipts) ?? [] }
+        } else {
+            receipts = try container.decodeProviderRows(LaunchReceipt.self, forKey: .receipts, additionalKey: .additionalReceipts) ?? []
+        }
         readingTimes = try container.decodeIfPresent([Date].self, forKey: .readingTimes) ?? []
         accountReadingTimes = try container.decodeIfPresent(Bool.self, forKey: .usesObservationTimes) == true
             ? container.decodeIfPresent([String: [Date]].self, forKey: .accountReadingTimes) : nil
@@ -188,8 +189,15 @@ public struct UseNextEvidence: Codable, Equatable, Sendable {
                     groups[receipt.provider.rawValue, default: [:]][receipt.accountID, default: [:]][id] = receipt.launchedAt
                 }
             }
-            try container.encode(groups, forKey: .launches)
-        } else { try container.encode(receipts, forKey: .receipts) }
+            let original = groups.filter { Provider(rawValue: $0.key)?.usesOriginalCompanionFields == true }
+            try container.encode(original, forKey: .launches)
+            let additional = groups.filter { original[$0.key] == nil }
+            if !additional.isEmpty {
+                try container.encode(additional, forKey: .additionalLaunches)
+            }
+        } else {
+            try container.encodeProviderRows(receipts, forKey: .receipts, additionalKey: .additionalReceipts)
+        }
         try container.encode(readingTimes, forKey: .readingTimes)
         if let accountReadingTimes {
             try container.encode(accountReadingTimes, forKey: .accountReadingTimes)

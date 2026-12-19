@@ -128,7 +128,8 @@ private enum CompanionWidgetLoadQueue {
             ),
             displayPreferences: WidgetDisplayPreferences.companionEffectivePreferences(
                 localOverride: localDisplayPreferences,
-                synced: result.document?.widgetDisplayPreferences
+                synced: result.document?.widgetDisplayPreferences,
+                document: result.document
             ),
             appearanceSettings: appearanceSettings
         )
