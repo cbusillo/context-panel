@@ -1341,7 +1341,7 @@ public struct CompanionSyncPublisher: Sendable {
             maximumAge: SnapshotFreshness.appMaximumAge), now: now).document?.launchEvidence
         let local = makeDocument(storedSnapshot: storedSnapshot, publishedAt: now,
             observedBurnRates: observedBurnRates, removalUserScope: cached?.cloudKitUserScope,
-            accountBurnRates: accountBurnRates, launchEvidence: savedEvidence ?? UseNextEvidence(), localPresentation: true)
+            accountBurnRates: accountBurnRates, launchEvidence: savedEvidence ?? UseNextEvidence())
         return local.mergingForRemotePublish(existing: cached, now: now)
     }
 
@@ -1351,12 +1351,9 @@ public struct CompanionSyncPublisher: Sendable {
         observedBurnRates: [String: ObservedBurnRate],
         removalUserScope: CompanionCloudKitUserScope? = nil,
         accountBurnRates: [String: [String: ObservedBurnRate]] = [:],
-        launchEvidence suppliedEvidence: UseNextEvidence? = nil,
-        localPresentation: Bool = false
+        launchEvidence suppliedEvidence: UseNextEvidence? = nil
     ) -> CompanionSyncDocument {
-        // Older companion apps decode the provider enum strictly. Grok is a Mac account.
         let scopedReports = storedSnapshot.reports.filter { report in
-            guard localPresentation || report.provider != .grok else { return false }
             guard let bound = report.sharedAccountIdentity?.userScope, let removalUserScope else { return true }
             return bound == removalUserScope
         }
@@ -1364,23 +1361,21 @@ public struct CompanionSyncPublisher: Sendable {
         let storedSnapshot = StoredUsageSnapshot(savedAt: storedSnapshot.savedAt,
             snapshot: UsageSnapshot(generatedAt: storedSnapshot.snapshot.generatedAt,
                 limits: storedSnapshot.snapshot.limits.filter {
-                    (localPresentation || $0.provider != .grok) && !rejected.contains($0.provider.rawValue + ":" + $0.accountID)
+                    !rejected.contains($0.provider.rawValue + ":" + $0.accountID)
                 }),
             reports: scopedReports, promptCacheObservations: storedSnapshot.promptCacheObservations)
-        var configuration = accountConfigurationURL.flatMap { url in
+        let configuration = accountConfigurationURL.flatMap { url in
             (try? Data(contentsOf: url)).flatMap {
                 try? JSONDecoder.contextPanelISO8601.decode(AccountConfigurationDocument.self, from: $0)
             }
         }
-        if !localPresentation { configuration?.accounts.removeAll { $0.provider == .grok } }
         let launchEvidence = suppliedEvidence ?? accountConfigurationURL.map { url in
             let root = url.deletingLastPathComponent()
             let history = JSONSnapshotStore(rootDirectory: root.appending(path: "Snapshots")).loadHistory(
                 query: SnapshotStoreQuery(since: min(publishedAt, storedSnapshot.snapshot.generatedAt).addingTimeInterval(-LaunchReceiptStore.lookback), limit: 2_000))
             return UseNextEvidence.make(stored: storedSnapshot, history: history,
                 configuration: configuration?.accounts ?? [], publisherID: configuration?.publisherID,
-                receipts: LaunchReceiptStore.load(rootDirectory: root, now: publishedAt)
-                    .filter { localPresentation || $0.provider != .grok }, shared: true,
+                receipts: LaunchReceiptStore.load(rootDirectory: root, now: publishedAt), shared: true,
                 enteredCreditExpiries: configuration?.enteredUsageCreditExpiries ?? [:])
         }
         let snapshot = CompanionSnapshot(storedSnapshot: storedSnapshot, publishedAt: publishedAt,
@@ -1403,9 +1398,7 @@ public struct CompanionSyncPublisher: Sendable {
         return CompanionSyncDocument(
             snapshot: snapshot,
             widgetDisplayPreferences: widgetPreferencesStore.load(),
-            observedBurnRates: observedBurnRates.filter { id, _ in
-                localPresentation || !id.hasPrefix(Provider.grok.rawValue + ":")
-            },
+            observedBurnRates: observedBurnRates,
             fastModeForecastSettings: fastModeForecastSettingsStore.load(),
             cloudKitUserScope: removalUserScope,
             accountDisplayMetadata: configuration.map {

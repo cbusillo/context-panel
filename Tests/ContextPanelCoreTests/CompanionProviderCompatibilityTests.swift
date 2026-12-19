@@ -142,7 +142,7 @@ private func companionProviderDocument(groupedLaunches: Bool) -> CompanionSyncDo
 }
 
 /// Mirrors the pre-Grok reader's provider checks at each typed path, including the grouped receipt keys.
-private struct StrictLegacyCompanionDocument: Decodable {
+struct StrictLegacyCompanionDocument: Decodable {
     enum Provider: String, Decodable { case openAI = "openai", anthropic, google }
     struct Row: Decodable, Equatable { let provider: Provider }
     struct Limit: Decodable {
