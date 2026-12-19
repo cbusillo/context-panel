@@ -75,14 +75,33 @@ private let account = LocalProviderAccountConfiguration(
     }
 }
 
-@Test func grokWeeklyUsageStaysOnTheMacAndSurvivesItsSharedAccountProjection() async throws {
+@Test func grokWeeklyUsagePublishesWhileTheLegacyReaderKeepsUpdating() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let config = AccountConfigurationStore(configurationURL: root.appending(path: "accounts.json"))
     try config.save(AccountConfigurationDocument(updatedAt: now, accounts: [account]))
     let sync = CompanionSyncStore(documentURL: root.appending(path: "companion.json"))
-    let publisher = CompanionSyncPublisher(stores: CompanionSyncStoreSet(stores: [sync]),
+    let remote = CompanionRemoteSyncStore(saveDocument: { document in
+        struct LegacyUsage: Decodable {
+            let snapshot: StrictLegacyCompanionDocument.Snapshot
+        }
+        guard let payload = try? CompanionSyncPayloadCodec.encode(document),
+              let legacy = try? JSONDecoder.contextPanelISO8601.decode(LegacyUsage.self, from: payload),
+              let current = try? CompanionSyncPayloadCodec.decode(payload) else {
+            Issue.record("The outgoing usage could not be read by both companions.")
+            return CompanionRemoteSyncOutcome(succeeded: false)
+        }
+        #expect(legacy.snapshot.limits.map(\.provider) == [.openAI])
+        #expect(legacy.snapshot.limits.map(\.used) == [34])
+        #expect(legacy.snapshot.publishedAt == now)
+        #expect(Set(current.snapshot.limits.map(\.provider)) == [.openAI, .grok])
+        return CompanionRemoteSyncOutcome(succeeded: true)
+    }, loadDocument: { _ in
+        CompanionRemoteSyncLoadResult(result: CompanionSyncLoadResult(document: nil, status: .unknown),
+            outcome: CompanionRemoteSyncOutcome(succeeded: true, missingRecord: true))
+    })
+    let publisher = CompanionSyncPublisher(stores: CompanionSyncStoreSet(stores: [sync]), remoteStore: remote,
         widgetPreferencesStore: WidgetDisplayPreferencesStore(preferencesURL: root.appending(path: "widget.json")),
         fastModeForecastSettingsStore: FastModeForecastSettingsStore(settingsURL: root.appending(path: "forecast.json")),
         accountConfigurationURL: config.configurationURL)
@@ -90,23 +109,27 @@ private let account = LocalProviderAccountConfiguration(
         {"usagePercent":25,"nextResetTimestampUtc":"2027-01-21T08:00:00Z",
          "hasAvailableUsage":true,"hasNonZeroIncludedLimit":true,"wouldRefuseSend":false,"prepaidAvailableCents":"500"}
         """)).refresh(now: now)
-    let stored = StoredUsageSnapshot(savedAt: now, snapshot: result.snapshot, reports: result.reports.map(StoredProviderReport.init))
+    let openAI = UsageLimit(provider: .openAI, accountID: "openai-fixture", accountName: "OpenAI",
+        label: "Weekly", windowLabel: "Weekly", unit: .percent, used: 34, limit: 100,
+        resetsAt: now.addingTimeInterval(3_600), lastUpdatedAt: now, confidence: .observed)
+    let snapshot = UsageSnapshot(generatedAt: now, limits: result.snapshot.limits + [openAI])
+    let stored = StoredUsageSnapshot(savedAt: now, snapshot: snapshot, reports: result.reports.map(StoredProviderReport.init))
     let shared = publisher.presentationDocument(storedSnapshot: stored, now: now)
     let mac = WidgetSnapshot.fromCompanionSync(CompanionSyncLoadResult(document: shared, status: .healthy), now: now)
-    let row = try #require(mac.accountOverview(now: now).accounts.only)
+    let row = try #require(mac.accountOverview(now: now).accounts.first { $0.metadata.provider == .grok })
     let raw = try #require(stored.reports.only)
     #expect(row.id == AccountDisplayMetadata.safeID(.grok, raw.accountID))
     #expect(row.remainingFraction == 0.75)
     #expect(row.grokKeyExpiresAt == expiry)
     #expect(row.grokExtraUsageCredits == 5)
-    let pool = try #require(stored.snapshot.mainLimitSummaries.only)
+    let pool = try #require(stored.snapshot.mainLimitSummaries.first { $0.provider == .grok })
     let rate = ObservedBurnRate(limitID: pool.id, unitsPerHour: 2, observedDurationHours: 2, sampleCount: 1)
-    #expect(publisher.publish(storedSnapshot: stored, publishedAt: now, observedBurnRates: [pool.id: rate]).succeeded)
+    let publication = await publisher.publishAll(storedSnapshot: stored, publishedAt: now, observedBurnRates: [pool.id: rate])
+    #expect(publication.storeOutcomes.contains { $0.storeRole == remote.storeRole && $0.succeeded })
     let exported = try #require(sync.load(policy: .appDefault(maximumAge: SnapshotFreshness.appMaximumAge), now: now).document)
-    #expect(exported.snapshot.limits.isEmpty)
-    #expect(exported.snapshot.providerStatuses.isEmpty)
-    #expect(exported.accountDisplayMetadata?.isEmpty == true)
-    #expect(exported.observedBurnRates.isEmpty)
+    #expect(exported.snapshot.providerStatuses.contains { $0.provider == .grok })
+    #expect(exported.accountDisplayMetadata?.contains { $0.id == row.id } == true)
+    #expect(exported.observedBurnRates[pool.id] == rate)
 }
 
 @Test func removingGrokKeepsMembershipIfKeychainRejectsDeletion() async throws {
