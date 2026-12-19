@@ -2,8 +2,7 @@
 
 Context Panel is a native macOS app and WidgetKit extension for seeing AI usage
 limits across providers at a glance, with read-only iPhone, iPad, Vision Pro,
-Apple Watch, and Apple TV companions. It supports OpenAI, Anthropic, and
-Google.
+Apple Watch, and Apple TV companions.
 
 The product goal is a small, native Mac utility that can answer the everyday
 question before you prompt: which accounts and models are still available,

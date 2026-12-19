@@ -181,3 +181,57 @@ private struct StrictLegacyCompanionDocument: Decodable {
     let widgetDisplayPreferences: Preferences
     let launchEvidence: Evidence
 }
+
+@Test func companionPublisherPublishesGrokWithoutBreakingTheOldUsageReader() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let sample = companionProviderDocument(groupedLaunches: true).snapshot
+    let now = sample.generatedAt
+    let input = StoredUsageSnapshot(
+        savedAt: now,
+        snapshot: UsageSnapshot(generatedAt: now, limits: sample.limits.map(\.usageLimit)),
+        reports: sample.providerStatuses.map(\.storedProviderReport)
+    )
+    let accounts = root.appending(path: "accounts.json")
+    let grok = try #require(sample.providerStatuses.first { $0.provider == .grok })
+    try AccountConfigurationStore(configurationURL: accounts).save(
+        AccountConfigurationDocument(updatedAt: now, accounts: [
+            LocalProviderAccountConfiguration(id: grok.companionAccountID, provider: .grok,
+                connectorKind: .grokWeeklyUsage, displayName: "Grok Premium")
+        ])
+    )
+    let remote = CompanionRemoteSyncStore(
+        saveDocument: { document in
+            guard let data = try? CompanionSyncPayloadCodec.encode(document),
+                  let legacy = try? JSONDecoder.contextPanelISO8601.decode(StrictLegacyUsageEnvelope.self, from: data),
+                  let current = try? CompanionSyncPayloadCodec.decode(data) else {
+                Issue.record("The Mac publication could not be read by both companions.")
+                return CompanionRemoteSyncOutcome(succeeded: false)
+            }
+            #expect(legacy.snapshot.limits.map(\.provider) == [.openAI])
+            #expect(legacy.snapshot.publishedAt == now)
+            #expect(Set(current.snapshot.limits.map(\.provider)) == [.openAI, .grok])
+            #expect(current.accountDisplayMetadata?.contains { $0.provider == .grok } == true)
+            return CompanionRemoteSyncOutcome(succeeded: true)
+        },
+        loadDocument: { _ in
+            CompanionRemoteSyncLoadResult(result: CompanionSyncLoadResult(document: nil, status: .unknown),
+                outcome: CompanionRemoteSyncOutcome(succeeded: true, missingRecord: true))
+        }
+    )
+    let publisher = CompanionSyncPublisher(
+        stores: CompanionSyncStoreSet(stores: [CompanionSyncStore(documentURL: root.appending(path: "companion.json"))]),
+        remoteStore: remote,
+        widgetPreferencesStore: WidgetDisplayPreferencesStore(preferencesURL: root.appending(path: "widget.json")),
+        fastModeForecastSettingsStore: FastModeForecastSettingsStore(settingsURL: root.appending(path: "forecast.json")),
+        accountConfigurationURL: accounts
+    )
+    let result = await publisher.publishAll(storedSnapshot: input, publishedAt: now)
+    #expect(result.storeOutcomes.contains { $0.storeRole == remote.storeRole && $0.succeeded })
+}
+
+private struct StrictLegacyUsageEnvelope: Decodable {
+    let snapshot: StrictLegacyCompanionDocument.Snapshot
+}
