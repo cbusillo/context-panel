@@ -958,9 +958,12 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
   deadlines prefer the larger spendable allowance, then the saved account order.
   An unstarted OpenAI clock and an assumed refill have a full window from now.
   There is no starter rule, weighted split, use-last tier or heavy-week mode.
-- Keep the marked account's cushion: measured personal use until its reset,
-  with a three-point floor. Until other accounts measure what a launch costs,
-  all of its use counts as personal. Spend above that cushion in the same deadline order.
+- Use last keeps enough for you to reach its reset at your pace so far this
+  week, and at least 3%. Agents use only what's left over before it expires,
+  or all of it once your other accounts are out. The cushion uses the faster of
+  the window-to-date average and the recent measured rate, counting all activity.
+  With no usable pace reading, it holds the balance. Launch receipts affect
+  launch spreading only.
   Release it only when no other enabled, connected account may still have quota,
   including one waiting on its short-window gate. The name remains "Use last".
   Unreadable other-account quota holds the cushion and asks for refresh/sign-in.
@@ -1021,10 +1024,11 @@ and the agent snapshot use `AccountOverview.useNextRanking`.
 - Batches follow the same deadline order. Pending receipts count as estimated
   spend using measured points per launch, until two distinct later observations of that account’s general quota or
   thirty minutes acknowledge them. Older companion save timestamps cannot acknowledge a receipt. Without a per-launch estimate
-  each pending launch counts as filling its account. Pending launches only spread
-  picks across accounts: a launchable account is never refused or delayed because
-  earlier launches are not yet in a reading (#1213). No command or
-  credential path travels with this count-only evidence.
+  each pending launch counts as filling its account. Ordinary accounts, including
+  a Use last account whose cushion has released, remain available when all pending
+  launches are still awaiting a reading (#1213). While a cushion is held, picks
+  stop once projected spend reaches the cushion. No command or credential path
+  travels with this count-only evidence.
   The order projects successive picks after pending spend; refresh after a
   batch for the new targets. A later projected pick can have a zero current target.
 - Saved-only readings publish their age and never claim Use next. Their launch

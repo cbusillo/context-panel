@@ -55,6 +55,8 @@ public enum AccountTerms {
     public static let tightest = "Tightest"
     public static let useNext = "Use next"
     public static let useLast = "Use last"
+    public static let useLastExplanation = "Use last keeps enough for you to reach its reset at your pace so far this week, and at least \(Int(UseNextRanking.useLastFloor))%. "
+        + "Agents use only what's left over before it expires, or all of it once your other accounts are out."
     public static let forAgents = "For agents"
     public static let notForAgents = "Not used for agents"
     public static func agentUse(_ value: AgentUse) -> String {
@@ -290,7 +292,7 @@ public enum AccountTerms {
         if entry.notes.contains(codexSignInExpired) { notes.append(codexSignInExpired) }
         if entry.notes.contains(AccountCapacityState.stale.displayText) { notes.append(lastSeen) }
         if let reserve = entry.reserve, reserve > 0 {
-            notes.append("keeping " + AccountNumbers.percentWithSign(reserve / 100) + " for your own use")
+            notes.append("keeping " + AccountNumbers.percentWithSign(reserve / 100) + " for you until its reset")
         }
         if let other = ranking.entries.first(where: { $0.accountID != id && $0.remaining > 0 && ($0.reserve ?? 0) >= $0.remaining }) {
             notes.append("\(oneLineAccountLabel(other.label)) is set to \(useLast.lowercased())")

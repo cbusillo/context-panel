@@ -279,13 +279,13 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
     }
 
     /// Deadline order, spreading launches whose spend has not appeared in a reading yet.
-    /// Pending launches only steer the choice; a launchable account is never refused for them.
+    /// Ordinary accounts remain a fallback when all projected room is spoken for.
     public static func nextPick(_ entries: [Entry], counts: [String: Int]) -> String? {
         let launchable = entries.filter(\.canLaunch)
         return (launchable.first { entry in
             entry.pointsPerLaunch.map { entry.availablePoints > Double(counts[entry.accountID, default: 0]) * $0 }
                 ?? (counts[entry.accountID, default: 0] == 0)
-        } ?? launchable.first)?.accountID
+        } ?? launchable.first { ($0.reserve ?? 0) == 0 })?.accountID
     }
 
     static func main<T>(of items: [T], provider: Provider, period: (T) -> MainLimitWindow?, model: (T) -> String?,
@@ -379,13 +379,12 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
                 exclude("Out of quota until its reset", refill)
             }
             let burn = main.isCurrent ? main.burnPoints : nil
-            let personal = row.metadata.useLast && !multipleUseLast ? AccountOverview.personalBurn(row: row, burn: burn,
-                evidence: evidence, pointsPerLaunch: pointsPerLaunch, now: now) : nil
-            let hours = max(minimumHours, refill.timeIntervalSince(now) / 3_600)
             let reserve: Double? = if row.metadata.useLast && !multipleUseLast {
-                rows.contains { $0.id != row.id && $0.metadata.isEnabled && $0.metadata.sourceConfigured
-                    && $0.metadata.agentUse != .never && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }
-                    ? min(remaining, max(useLastFloor, (personal ?? 0) * hours)) : 0
+                if rows.contains(where: { $0.id != row.id && $0.metadata.isEnabled && $0.metadata.sourceConfigured
+                    && $0.metadata.agentUse != .never && $0.state != .notConnected && ($0.mainWindow?.remainingFraction ?? 1) > 0 }) {
+                    (assumedFull ? nil : main.useLastPace).map { min(remaining, max(useLastFloor, $0 * refill.timeIntervalSince(now) / 3_600)) }
+                        ?? remaining
+                } else { 0 }
             } else { nil }
             var notes = row.windows.filter { window in
                 window.id != main.id && window.id != row.fiveHourGate?.id && (window.remainingFraction ?? 1) <= 0
@@ -464,7 +463,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let projectedZero = !creditOnly && target > 0 && held == 0 ? now.addingTimeInterval(plan.remaining / target * 3_600) : nil
             let zero = projectedZero.flatMap { $0 <= plan.targetDeadline ? $0 : nil }
             var reason = notForAgents ? AccountTerms.notForAgents + "."
-                : isHeld ? "Holding about \(Int(held.rounded()))% for your own use while another account has quota."
+                : isHeld ? "Holding about \(Int(held.rounded()))% for you until its reset while another account has quota."
                 : planQuotaElsewhere ? "Plan quota that expires sooner goes first."
                 : creditOnly && plan.credits?.expiresAt == nil ? plan.remaining <= 0
                     ? "Plan quota used up; credits keep it working after quota with known deadlines."
@@ -473,7 +472,7 @@ public struct UseNextRanking: Encodable, Equatable, Sendable {
             let unreadableQuota = rows.contains { other in other.id != plan.row.id && other.metadata.isEnabled && other.metadata.sourceConfigured
                 && other.metadata.agentUse != .never && other.state != .notConnected && !rankable.contains(where: { $0.id == other.id }) }
             if isHeld && unreadableQuota { reason += " Refresh or sign in to the other account to confirm which quota remains." }
-            if held > 0 && !isHeld { reason += " Keep about \(Int(held.rounded()))% for your own use." }
+            if held > 0 && !isHeld { reason += " Keep about \(Int(held.rounded()))% for you until its reset." }
             if plan.bankedDue > 0 {
                 reason += plan.spendsCreditsBeforeReset ? " Spend the credits that expire sooner before applying its banked reset."
                     : held > 0 ? " Reaching 0% for its expiring reset waits for the other quota to be used."
@@ -634,7 +633,7 @@ extension AccountOverview {
         }, by: \.accountID)
     }
 
-    /// Agent use per launch, measured on the provider's other accounts over the receipt lookback.
+    /// Estimate pending spend for spreading launches from measured burn on the other accounts.
     static func pointsPerLaunch(rows: [Account], evidence: UseNextEvidence, now: Date, multipleUseLast: Bool) -> Double? {
         let hours = LaunchReceiptStore.lookback / 3_600
         var points = 0.0
@@ -649,23 +648,22 @@ extension AccountOverview {
         }
         return launches > 0 ? points / Double(launches) : nil
     }
-
-    /// The Director's own burn on the use-last account: observed burn minus agent burn from receipts.
-    /// Nil without a current burn; the cushion floor then applies.
-    static func personalBurn(row: Account, burn: Double?, evidence: UseNextEvidence,
-                             pointsPerLaunch: Double?, now: Date) -> Double? {
-        guard let burn else { return nil }
-        let launches = evidence.receipts.filter { $0.accountID == row.id
-            && now.timeIntervalSince($0.launchedAt) <= LaunchReceiptStore.lookback }.count
-        // Unmeasured launch cost counts all of it as personal, so launches move elsewhere and measure it.
-        guard launches > 0, let pointsPerLaunch else { return burn }
-        return max(0, burn - Double(launches) * pointsPerLaunch / (LaunchReceiptStore.lookback / 3_600))
-    }
 }
 
 public extension AccountOverview.Window {
     /// Observed burn in points per hour.
     var burnPoints: Double? { burnFractionPerHour.map { $0 * 100 } }
+
+    /// Use the faster of the window-to-date and recent pace, including all activity.
+    fileprivate var useLastPace: Double? {
+        guard isCurrent else { return nil }
+        guard let period, period != .availability, let refill = naturalResetAt, let observed = observedAt,
+              let fraction = remainingFraction else { return burnPoints }
+        let windowHours = UseNextRanking.windowHours(period)
+        let elapsed = windowHours - refill.timeIntervalSince(observed) / 3_600
+        guard elapsed > 0, elapsed <= windowHours else { return burnPoints }
+        return max(burnPoints ?? 0, (1 - fraction) * 100 / elapsed)
+    }
 }
 
 public extension AccountOverview.Account {
