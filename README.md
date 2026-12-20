@@ -109,5 +109,5 @@ Relevant reports include:
   reports; and
 - dependency, release signing, or GitHub Actions supply-chain problems.
 
-Problems in OpenAI, Anthropic, or Google accounts or services should go to
+Problems in OpenAI, Anthropic, Google, or Grok accounts or services should go to
 that provider.
