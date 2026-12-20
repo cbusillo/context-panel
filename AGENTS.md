@@ -9,7 +9,7 @@ path-specific instructions are needed.
 
 ## What Context Panel does
 
-Context Panel is a native Mac app and widget for seeing AI usage limits across OpenAI, Anthropic, and Google accounts; the Director is its Client.
+Context Panel is a native Mac app and widget for seeing AI usage limits across OpenAI, Anthropic, Google, and Grok accounts; the Director is its Client.
 Multiple accounts are a core requirement. The widget shows capacity, pressure, reset times, and refresh health; the app handles setup, credentials, diagnostics, charts, history, and settings.
 Read-only companion apps cover iPhone, iPad, Vision Pro, Apple Watch, and Apple TV. Evidence: [README.md](README.md).
 
