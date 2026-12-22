@@ -141,6 +141,10 @@ private func render(route: ValidationGalleryRoute, scenario: Bool, deadlines: Bo
         switch accountPresentation {
         case "settings-display-normal", "settings-display-minimum":
             let preferences = WidgetDisplayPreferences.defaultPreferences
+            let accounts = overview.accounts.map {
+                LocalProviderAccountConfiguration(id: $0.id, provider: $0.metadata.provider,
+                    connectorKind: .codexRateLimits, displayName: $0.metadata.label)
+            }
             let family: SettingsWidgetPreviewFamily = switch route.family.widgetFamily {
             case .systemSmall: .small
             case .systemLarge: .large
@@ -153,9 +157,11 @@ private func render(route: ValidationGalleryRoute, scenario: Bool, deadlines: Bo
                     }
                 }.pickerStyle(.segmented).padding(16)
                 Form {
-                    WidgetDisplaySettingsSections(snapshot: snapshot, preferences: preferences,
+                    WidgetDisplaySettingsSections(snapshot: snapshot, accounts: accounts,
+                        accountName: { $0.displayName }, preferences: preferences,
                         initialFamily: family, presentationDate: now,
                         providerLabel: { Text($0.shortName) },
+                        onAccountVisibilityChange: { _, _ in },
                         onVisibilityChange: { _, _ in }, onMove: { _, _ in })
                 }.formStyle(.grouped)
             })

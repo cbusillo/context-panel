@@ -641,7 +641,7 @@ and known dates.
 
 ### Current Codex homes and OpenAI recovery
 
-In **Settings → Accounts**, each entry has an enable switch and **Remove account**.
+In **Settings → Accounts**, each entry has **Remove account**.
 Removal changes only panel configuration membership, under the shared refresh
 lock; it does not delete Keychain credentials, bookmarks, CLI logins or home
 folders. A busy refresh asks the user to retry. Removed entries stay removed after
