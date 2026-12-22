@@ -70,6 +70,10 @@ public struct WidgetDisplayPreferences: Codable, Equatable, Sendable {
         return preferences.includingGrokWeeklyOption(when: hasGrok)
     }
 
+    public func includingGrokWeeklyOption(for accounts: [LocalProviderAccountConfiguration]) -> WidgetDisplayPreferences {
+        includingGrokWeeklyOption(when: accounts.contains { $0.provider == .grok })
+    }
+
     public func includingGrokWeeklyOption(when hasGrok: Bool) -> WidgetDisplayPreferences {
         guard hasGrok, !mainLimits.contains(where: { $0.provider == .grok && $0.window == .weekly }) else { return self }
         var preferences = self

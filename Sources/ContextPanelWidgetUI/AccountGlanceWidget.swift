@@ -327,15 +327,13 @@ struct AccountGlanceWidget: View {
     // MARK: Large
 
     private func large(_ overview: AccountOverview) -> some View {
-        let rows = Array(overview.accounts.prefix(6))
-        let grok = overview.widgetPicks.first { $0.provider == .grok }?.account
-        let visibleRows = grok.flatMap { pick in
-            rows.contains(where: { $0.metadata.provider == .grok }) ? nil : Array(rows.prefix(5)) + [pick]
-        } ?? rows
+        // A fourth provider group's header takes the height of a row.
+        let sixRows = overview.widgetRows(maximumCount: 6)
+        let rows = Set(sixRows.map(\.metadata.provider)).count > 3 ? overview.widgetRows(maximumCount: 5) : sixRows
         let totals = overview.providerTotals(now: now)
         let headline = headline(overview)
         return VStack(alignment: .leading, spacing: 0) {
-            header(trailing: [overview.widgetObservation(in: visibleRows).map {
+            header(trailing: [overview.widgetObservation(in: rows).map {
                 ($0.isCurrent ? AccountTerms.updated : AccountCapacityState.stale.displayText)
                     + " " + AccountPaceText.when($0.date, now: now)
             }, overview.accounts.count > rows.count ? "+\(overview.accounts.count - rows.count)" : nil]
@@ -349,12 +347,12 @@ struct AccountGlanceWidget: View {
                     .filter { !$0.isEmpty }.joined(separator: " "))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(totals) { total in
-                    let members = visibleRows.filter { $0.metadata.provider == total.provider }
+                    let members = rows.filter { $0.metadata.provider == total.provider }
                     if !members.isEmpty { largeGroup(total, members: members, overview: overview) }
                 }
             }
             Spacer(minLength: 3)
-            grokCredits(visibleRows)
+            grokCredits(rows)
             if showsBanked { largeCallout(overview) }
         }
     }
