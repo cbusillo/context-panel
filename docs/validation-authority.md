@@ -58,7 +58,7 @@ pixels, and compares all cells to the references. A failed profile keeps that
 job red. Retry the failed profile jobs on the original run to reuse the successful
 captures. The capture
 retries failed cells once in a fresh simulator when others on that platform
-captured. If app installation times out before capture, it retries that platform
+captured. A cell drawn in one flat colour counts as failed. If app installation times out before capture, it retries that platform
 once after clean shutdown and verified deletion of the first simulator. App Store submission refuses
 a build whose source commit has no passing `shared-view-simulator-references`
 job; see [the release procedure](release.md#app-store-review-submission).
