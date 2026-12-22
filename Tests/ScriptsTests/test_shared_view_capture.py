@@ -101,17 +101,22 @@ def png_bytes(
     height: int = 180,
     color: tuple[int, int, int, int] = (0x22, 0x66, 0xAA, 0xFF),
     bit_depth: int = 8,
+    blank: bool = False,
 ) -> bytes:
+    marker_color = color if blank else ((color[0] + 128) % 256, *color[1:])
     if bit_depth == 8:
-        pixel = bytes(color)
+        pixel, marker = bytes(color), bytes(marker_color)
     elif bit_depth == 16:
-        pixel = b"".join((component * 257).to_bytes(2, "big") for component in color)
+        pixel, marker = (
+            b"".join((component * 257).to_bytes(2, "big") for component in value) for value in (color, marker_color)
+        )
     else:
         raise ValueError("unsupported test PNG bit depth")
     row = b"\x00" + pixel * width
+    last_row = b"\x00" + pixel * (width - 1) + marker
     return png_document(
         (b"IHDR", png_ihdr(width, height, bit_depth=bit_depth)),
-        (b"IDAT", zlib.compress(row * height)),
+        (b"IDAT", zlib.compress(row * (height - 1) + last_row)),
         (b"IEND", b""),
     )
 
@@ -224,7 +229,10 @@ class FakeRunner:
         png_bit_depth: int = 8,
         app_exits_after_launch: bool = False,
         rendered_cell: str = "written",
+        simulators_with_a_blank_cell: int = 0,
     ) -> None:
+        self.simulators_with_a_blank_cell = simulators_with_a_blank_cell
+        self.blank_route: str | None = None
         self.calls: list[tuple[list[str], int]] = []
         # "written", or "missing" when the app never writes its framed cell.
         self.rendered_cell = rendered_cell
@@ -488,6 +496,10 @@ class FakeRunner:
             elif self.settles_after_first and count == 0:
                 baseline_color = (0x12, 0x22, 0x33, 0xFF)
             return png_bytes(color=baseline_color, bit_depth=self.png_bit_depth)
+        self.blank_route = self.blank_route or route
+        created_simulators = sum(args[:3] == ["xcrun", "simctl", "create"] for args, _ in self.calls)
+        if route == self.blank_route and created_simulators <= self.simulators_with_a_blank_cell:
+            return png_bytes(color=(0, 0, 0, 0xFF), blank=True)
         if self.baseline_equal:
             return png_bytes(color=baseline_color, bit_depth=self.png_bit_depth)
         if self.cross_profile_duplicates:
@@ -1369,6 +1381,28 @@ class SharedViewCaptureTests(unittest.TestCase):
             sorted(path.relative_to(self.root / "rendered").as_posix() for path in (self.root / "rendered").rglob("*.png")),
         )
 
+    def test_a_blank_cell_is_captured_again_and_a_second_blank_fails_by_name(self) -> None:
+        for profile in ("visionos", "watchos"):
+            for blank_simulators, expected_errors in ((1, []), (2, ["blank-capture"])):
+                with self.subTest(profile=profile, blank_simulators=blank_simulators):
+                    self.write_config((profile,))
+                    rendered = self.root / f"rendered-{profile}-{blank_simulators}"
+                    runner = FakeRunner(simulators_with_a_blank_cell=blank_simulators)
+
+                    results = capture_reference_cells(
+                        self.config_path,
+                        rendered,
+                        runner=runner,
+                        sleeper=self.sleeps.append,
+                        now=lambda: FIXED_NOW,
+                        only_profile=profile,
+                        simulator_pins_path=self.write_pins(),
+                    )
+
+                    errors = [item["errorCode"] for item in results.values() if item["status"] != "captured"]
+                    self.assertEqual(expected_errors, errors)
+                    self.assertEqual(len(results) - len(expected_errors), len(list(rendered.rglob("*.png"))))
+
     def test_a_cell_whose_image_failed_to_publish_is_captured_on_retry(self) -> None:
         real_replace = os.replace
         failures: list[str] = []
@@ -1697,7 +1731,7 @@ class SharedViewCaptureTests(unittest.TestCase):
             (b"IDAT", valid_idat[:8]), (b"IDAT", valid_idat[8:]), (b"IEND", b""),
         ))
         minimal = self.root / "minimal.png"
-        minimal.write_bytes(png_bytes())
+        minimal.write_bytes(png_bytes(blank=True))
         realistic_snapshot = _png_snapshot(realistic)
         minimal_snapshot = _png_snapshot(minimal)
         self.assertEqual(minimal_snapshot.pixel_digest, realistic_snapshot.pixel_digest)

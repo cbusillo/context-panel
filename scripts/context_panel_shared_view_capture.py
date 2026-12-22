@@ -388,6 +388,7 @@ class PNGSnapshot:
     pixel_digest: str
     width: int
     height: int
+    is_single_color: bool
 
 
 @dataclass(frozen=True)
@@ -1003,6 +1004,8 @@ def _png_snapshot(path: Path) -> PNGSnapshot:
         raise SharedViewCaptureError("captured image is invalid")
     prior_row = bytearray(width * bytes_per_pixel)
     pixel_hasher = hashlib.sha256()
+    single_color_row: bytes | None = None
+    is_single_color = True
     digest_domain = (
         b"context-panel/png-rgba8/v1\0"
         if bit_depth == 8
@@ -1033,6 +1036,9 @@ def _png_snapshot(path: Path) -> PNGSnapshot:
                 distances = (abs(estimate - left), abs(estimate - above), abs(estimate - upper_left))
                 predictor = (left, above, upper_left)[distances.index(min(distances))]
                 row[index] = (value + predictor) & 0xFF
+        if single_color_row is None:
+            single_color_row = bytes(row[:bytes_per_pixel]) * width
+        is_single_color = is_single_color and row == single_color_row
         if channels == 3:
             rgba_row = bytearray(width * 4 * bytes_per_sample)
             source_pixel_bytes = 3 * bytes_per_sample
@@ -1059,6 +1065,7 @@ def _png_snapshot(path: Path) -> PNGSnapshot:
         pixel_digest=pixel_hasher.hexdigest(),
         width=width,
         height=height,
+        is_single_color=is_single_color,
     )
 
 
@@ -2267,6 +2274,16 @@ def _capture_profile(
             if route_baseline is None or stable_snapshot is None or stable_path is None:
                 raise SharedViewCaptureError("capture result is unavailable")
             try:
+                if stable_snapshot.is_single_color:
+                    results[requirement.requirement_id] = _result(
+                        requirement,
+                        status="unknown",
+                        captured_at=now(),
+                        host_mechanism=host_mechanism,
+                        appearance_mechanism=appearance_mechanism,
+                        error_code="blank-capture",
+                    )
+                    continue
                 if stable_snapshot.pixel_digest == route_baseline.pixel_digest:
                     results[requirement.requirement_id] = _result(
                         requirement,
