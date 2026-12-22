@@ -56,15 +56,9 @@ public struct WidgetDisplaySettingsSections<ProviderLabel: View>: View {
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.vertical, 8)
-                if let lastReadingAt = snapshot.lastReadingAt {
-                    Text("Last updated \(lastReadingAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             } else {
                 Text("Loading saved widget data…").foregroundStyle(.secondary)
             }
-            Text("Preview only. Choose the size of your placed widget in macOS.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         if !accounts.isEmpty {
             Section(AccountTerms.showInWidgets) {
@@ -80,13 +74,11 @@ public struct WidgetDisplaySettingsSections<ProviderLabel: View>: View {
                     }
                     .toggleStyle(.switch)
                 }
-                Text("Applies to widgets on all your devices. Hidden accounts stay in the app.")
+                Text("Applies on all your devices.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         Section("App, Watch and TV limits") {
-            Text("Choose which limits the app, Apple Watch and Apple TV show first, and drag rows to set their priority.")
-                .font(.system(size: 11)).foregroundStyle(colors.secondaryText)
             List {
                 WidgetMainLimitSettingsRows(
                     preferences: preferences, colors: colors, providerLabel: providerLabel,

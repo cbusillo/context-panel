@@ -615,10 +615,6 @@ struct SettingsPane: View {
                             .buttonStyle(.bordered)
                             .fixedSize()
                         }
-                        Text("Removes it from all your devices.")
-                            .font(.caption)
-                            .foregroundStyle(CPTheme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
                         HStack(alignment: .top, spacing: 20) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Picker(AccountTerms.forAgents, selection: Binding(
@@ -629,9 +625,12 @@ struct SettingsPane: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .fixedSize()
-                                Text(AccountTerms.useLastExplanation)
-                                    .font(.caption)
-                                    .foregroundStyle(CPTheme.secondaryText)
+                                .help(AccountTerms.useLastExplanation)
+                                if account.agentUse == .last {
+                                    Text(AccountTerms.useLastExplanation)
+                                        .font(.caption)
+                                        .foregroundStyle(CPTheme.secondaryText)
+                                }
                             }
                             Spacer(minLength: 0)
                         }

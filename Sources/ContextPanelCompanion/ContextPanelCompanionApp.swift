@@ -444,14 +444,16 @@ private struct CompanionRootView: View {
 
     private func settingsColumn(layoutMode: CompanionLayoutMode) -> some View {
         VStack(alignment: .leading, spacing: CompanionLayoutPolicy.singleColumnSpacing) {
-            CompanionWidgetMainLimitsSettingsView(
-                preferences: model.displayPreferences,
-                isLoaded: model.hasLoadedDisplayPreferences,
-                isEditable: model.canEditDisplayPreferences,
-                errorMessage: model.displayPreferencesErrorMessage,
-                onVisibilityChange: model.setWidgetMainLimit(_:isVisible:),
-                onMove: model.moveWidgetMainLimits(from:to:)
-            )
+            if CompanionWatchLimitsSettingsView.isOffered {
+                CompanionWatchLimitsSettingsView(
+                    preferences: model.displayPreferences,
+                    isLoaded: model.hasLoadedDisplayPreferences,
+                    isEditable: model.canEditDisplayPreferences,
+                    errorMessage: model.displayPreferencesErrorMessage,
+                    onVisibilityChange: model.setWidgetMainLimit(_:isVisible:),
+                    onMove: model.moveWidgetMainLimits(from:to:)
+                )
+            }
 
             CompanionRefreshSettingsView(
                 settings: model.refreshSettings,
@@ -694,14 +696,16 @@ private struct CompanionValidationGalleryPreview: View {
                         if !context.snapshot.reports.isEmpty {
                             BankedResetDeadlinesView(reports: context.snapshot.reports, presentationDate: context.presentationDate, maximumAge: SnapshotFreshness.companionProviderMaximumAge)
                         }
-                        CompanionWidgetMainLimitsSettingsView(
-                            preferences: context.displayPreferences,
-                            isLoaded: true,
-                            isEditable: false,
-                            errorMessage: nil,
-                            onVisibilityChange: { _, _ in },
-                            onMove: { _, _ in }
-                        )
+                        if CompanionWatchLimitsSettingsView.isOffered {
+                            CompanionWatchLimitsSettingsView(
+                                preferences: context.displayPreferences,
+                                isLoaded: true,
+                                isEditable: false,
+                                errorMessage: nil,
+                                onVisibilityChange: { _, _ in },
+                                onMove: { _, _ in }
+                            )
+                        }
                         CompanionRefreshSettingsView(
                             settings: .defaultSettings,
                             errorMessage: nil,
@@ -854,7 +858,7 @@ private final class CompanionSyncModel {
             }
         } else {
             displayPreferencesStore = nil
-            displayPreferencesErrorMessage = "Couldn't save your widget settings."
+            displayPreferencesErrorMessage = "Couldn't save your Apple Watch limits."
         }
         #endif
     }
@@ -1002,7 +1006,7 @@ private final class CompanionSyncModel {
 
     private func saveDisplayPreferences(_ updated: WidgetDisplayPreferences) {
         guard let displayPreferencesStore else {
-            displayPreferencesErrorMessage = "Couldn't save your widget settings."
+            displayPreferencesErrorMessage = "Couldn't save your Apple Watch limits."
             return
         }
         do {
@@ -1012,7 +1016,7 @@ private final class CompanionSyncModel {
             reloadContextPanelCompanionWidgetTimeline()
             syncDisplayPreferencesToWatch(updated)
         } catch {
-            displayPreferencesErrorMessage = "Couldn't save your widget settings."
+            displayPreferencesErrorMessage = "Couldn't save your Apple Watch limits."
         }
     }
 
@@ -1184,7 +1188,16 @@ private struct CompanionRefreshSettingsView: View {
     }
 }
 
-private struct CompanionWidgetMainLimitsSettingsView: View {
+/// These limits only choose what a paired Apple Watch shows, so only iPhone offers them.
+private struct CompanionWatchLimitsSettingsView: View {
+    static var isOffered: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+
     @Environment(\.companionSurfacePalette) private var palette
     @State private var isReordering = false
 
@@ -1199,7 +1212,7 @@ private struct CompanionWidgetMainLimitsSettingsView: View {
         CompanionSettingsCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    Label("Widget Main Limits", systemImage: "list.bullet.rectangle")
+                    Label("Apple Watch limits", systemImage: "list.bullet.rectangle")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(palette.primaryText)
                     Spacer(minLength: 12)
@@ -1211,13 +1224,7 @@ private struct CompanionWidgetMainLimitsSettingsView: View {
                     .buttonStyle(.borderless)
                     .disabled(!isEditable)
                 }
-                Text(displayPreferencesScopeText)
-                    .font(.footnote)
-                    .foregroundStyle(palette.secondaryText)
-
                 if isLoaded {
-                    Text(accountLayoutScopeText)
-                        .font(.footnote).foregroundStyle(palette.secondaryText)
                     WidgetMainLimitSettingsStack(
                         preferences: preferences,
                         colors: palette.settingsControlColors,
@@ -1250,28 +1257,6 @@ private struct CompanionWidgetMainLimitsSettingsView: View {
             }
         }
     }
-
-    private var accountLayoutScopeText: String {
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            return "Widgets show accounts. These limits still choose what Apple Watch shows."
-        }
-        #endif
-        return "Widgets show accounts."
-    }
-
-    private var displayPreferencesScopeText: String {
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            "These choices apply to this companion and Apple Watch. Mac settings remain unchanged."
-        } else {
-            "These choices apply to this companion. Mac settings remain unchanged."
-        }
-        #else
-        "These choices apply to this companion. Mac settings remain unchanged."
-        #endif
-    }
-
 }
 
 #if os(visionOS)
