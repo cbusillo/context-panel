@@ -53,8 +53,10 @@ wording and account charts live in `Sources/ContextPanelCore`.
   and labels remain distinct from the background.
 - **Settings → Display** shows a read-only preview of the widget, using the
   shared widget view and saved data. Small, Medium and Large preview sizes are
-  local choices; they do not configure the placed widget. The form scrolls to
-  preserve access to the main-limit visibility and ordering controls.
+  local choices; they do not configure the placed widget. The switches for which
+  accounts widgets show sit directly under the preview. The limits for the app,
+  Apple Watch and Apple TV come after them, under a name that does not suggest
+  they control widgets.
 
 Where the sections below disagree with Horizon for the account layout, Horizon
 wins. They still govern Watch complications, Apple TV privacy modes, validation
