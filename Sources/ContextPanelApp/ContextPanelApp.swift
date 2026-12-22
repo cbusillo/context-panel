@@ -615,22 +615,7 @@ struct SettingsPane: View {
                             .buttonStyle(.bordered)
                             .fixedSize()
                         }
-                        Text("Removes it from all your devices.")
-                            .font(.caption)
-                            .foregroundStyle(CPTheme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
                         HStack(alignment: .top, spacing: 20) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Toggle(AccountTerms.showInWidgets, isOn: Binding(
-                                    get: { account.showInWidgets ?? account.isEnabled },
-                                    set: { model.setWidgetAccountVisibility(account.id, isVisible: $0); appModel.loadSnapshot(reloadWidgetTimelines: false) }
-                                ))
-                                .toggleStyle(.checkbox)
-                                .fixedSize()
-                                Text("Hiding an account only affects widgets.")
-                                    .font(.caption)
-                                    .foregroundStyle(CPTheme.secondaryText)
-                            }
                             VStack(alignment: .leading, spacing: 3) {
                                 Picker(AccountTerms.forAgents, selection: Binding(
                                     get: { account.agentUse ?? .normal },
@@ -640,9 +625,12 @@ struct SettingsPane: View {
                                 }
                                 .pickerStyle(.segmented)
                                 .fixedSize()
-                                Text(AccountTerms.useLastExplanation)
-                                    .font(.caption)
-                                    .foregroundStyle(CPTheme.secondaryText)
+                                .help(AccountTerms.useLastExplanation)
+                                if account.agentUse == .last {
+                                    Text(AccountTerms.useLastExplanation)
+                                        .font(.caption)
+                                        .foregroundStyle(CPTheme.secondaryText)
+                                }
                             }
                             Spacer(minLength: 0)
                         }
@@ -1012,6 +1000,8 @@ struct SettingsPane: View {
             if tab == .display {
                 WidgetDisplaySettingsSections(
                     snapshot: widgetPreviewSnapshot,
+                    accounts: model.settingsAccounts,
+                    accountName: { $0.presentedName(reports: appModel.storedSnapshot?.reports ?? []) },
                     preferences: model.widgetPreferences,
                     colors: ContextPanelSettingsControlColors(
                         primaryText: CPTheme.primaryText,
@@ -1019,6 +1009,10 @@ struct SettingsPane: View {
                         tertiaryText: CPTheme.tertiaryText
                     ),
                     providerLabel: { ProviderBadge(provider: $0) },
+                    onAccountVisibilityChange: { account, isVisible in
+                        model.setWidgetAccountVisibility(account.id, isVisible: isVisible)
+                        appModel.loadSnapshot(reloadWidgetTimelines: false)
+                    },
                     onVisibilityChange: model.setWidgetMainLimit(_:isVisible:),
                     onMove: model.moveWidgetMainLimits(from:to:)
                 )

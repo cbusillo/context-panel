@@ -335,32 +335,15 @@ private struct WidgetMainLimitSettingsRow<ProviderLabel: View>: View {
                     }
                 }
             )) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        providerLabel(preference.provider)
-                        Text(widgetMainLimitSettingsDisplayName(preference.window))
-                        Spacer()
-                        visibilityText
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            providerLabel(preference.provider)
-                            Text(widgetMainLimitSettingsDisplayName(preference.window))
-                        }
-                        visibilityText
-                    }
+                HStack(spacing: 8) {
+                    providerLabel(preference.provider)
+                    Text(widgetMainLimitSettingsDisplayName(preference.window))
+                    Spacer(minLength: 0)
                 }
             }
             .toggleStyle(.switch)
         }
         .padding(.vertical, 2)
-    }
-
-    private var visibilityText: some View {
-        Text(preference.isVisible ? "Shown" : "Hidden")
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(colors.secondaryText)
     }
 }
 

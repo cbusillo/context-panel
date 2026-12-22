@@ -7,27 +7,36 @@ import SwiftUI
 /// Only layout, visibility and ordering callbacks persist settings; size is local.
 public struct WidgetDisplaySettingsSections<ProviderLabel: View>: View {
     let snapshot: WidgetSnapshot?
+    let accounts: [LocalProviderAccountConfiguration]
+    let accountName: (LocalProviderAccountConfiguration) -> String
     let preferences: WidgetDisplayPreferences
     let colors: ContextPanelSettingsControlColors
     let providerLabel: (Provider) -> ProviderLabel
+    let onAccountVisibilityChange: @MainActor (LocalProviderAccountConfiguration, Bool) -> Void
     let onVisibilityChange: @MainActor (WidgetMainLimitPreference, Bool) -> Void
     let onMove: @MainActor (IndexSet, Int) -> Void
     let presentationDate: Date?
     @State private var family: SettingsWidgetPreviewFamily
 
     public init(
-        snapshot: WidgetSnapshot?, preferences: WidgetDisplayPreferences,
+        snapshot: WidgetSnapshot?, accounts: [LocalProviderAccountConfiguration],
+        accountName: @escaping (LocalProviderAccountConfiguration) -> String,
+        preferences: WidgetDisplayPreferences,
         colors: ContextPanelSettingsControlColors = .init(),
         initialFamily: SettingsWidgetPreviewFamily = .medium,
         presentationDate: Date? = nil,
         @ViewBuilder providerLabel: @escaping (Provider) -> ProviderLabel,
+        onAccountVisibilityChange: @escaping @MainActor (LocalProviderAccountConfiguration, Bool) -> Void,
         onVisibilityChange: @escaping @MainActor (WidgetMainLimitPreference, Bool) -> Void,
         onMove: @escaping @MainActor (IndexSet, Int) -> Void
     ) {
         self.snapshot = snapshot
+        self.accounts = accounts
+        self.accountName = accountName
         self.preferences = preferences
         self.colors = colors
         self.providerLabel = providerLabel
+        self.onAccountVisibilityChange = onAccountVisibilityChange
         self.onVisibilityChange = onVisibilityChange
         self.onMove = onMove
         self.presentationDate = presentationDate
@@ -47,19 +56,29 @@ public struct WidgetDisplaySettingsSections<ProviderLabel: View>: View {
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.vertical, 8)
-                if let lastReadingAt = snapshot.lastReadingAt {
-                    Text("Last updated \(lastReadingAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             } else {
                 Text("Loading saved widget data…").foregroundStyle(.secondary)
             }
-            Text("Preview only. Choose the size of your placed widget in macOS.")
-                .font(.caption).foregroundStyle(.secondary)
         }
-        Section("Main Limits") {
-            Text("Choose which main limits the app, Apple Watch and Apple TV show first, and drag rows to set their priority. Widgets show accounts.")
-                .font(.system(size: 11)).foregroundStyle(colors.secondaryText)
+        if !accounts.isEmpty {
+            Section(AccountTerms.showInWidgets) {
+                ForEach(accounts) { account in
+                    Toggle(isOn: Binding(
+                        get: { account.showInWidgets ?? account.isEnabled },
+                        set: { isVisible in MainActor.assumeIsolated { onAccountVisibilityChange(account, isVisible) } }
+                    )) {
+                        HStack(spacing: 10) {
+                            providerLabel(account.provider)
+                            Text(accountName(account)).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                }
+                Text("Applies on all your devices.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        Section("App, Watch and TV limits") {
             List {
                 WidgetMainLimitSettingsRows(
                     preferences: preferences, colors: colors, providerLabel: providerLabel,
