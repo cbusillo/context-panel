@@ -142,3 +142,31 @@ private func widgetPickSnapshot(old: Bool = false, hidden: Bool = false, disable
     #expect(!pick.isRecommendation)
     #expect(!overview.widgetShowsOnlySavedUsage)
 }
+
+private func widgetRowsOverview(_ providers: [Provider], paused: Set<Int> = []) -> AccountOverview {
+    let limits = providers.enumerated().map { index, provider in
+        UsageLimit(provider: provider, accountID: "row-\(index)", accountName: "Row \(index)",
+            label: "Weekly", windowLabel: "Weekly", unit: .percent, used: 10 + index, limit: 100,
+            resetsAt: widgetPickNow.addingTimeInterval(86_400), lastUpdatedAt: widgetPickNow, confidence: .observed)
+    }
+    let metadata = providers.enumerated().map { index, provider in
+        let id = AccountDisplayMetadata.safeID(provider, "row-\(index)")
+        return AccountDisplayMetadata(id: id, configurationID: id, provider: provider, label: "Row \(index)",
+            isEnabled: !paused.contains(index))
+    }
+    return WidgetSnapshot(state: .ready, generatedAt: widgetPickNow, limits: limits, status: .healthy,
+        message: "", accountDisplayMetadata: metadata).accountOverview(now: widgetPickNow, widgetsOnly: true)
+}
+
+@Test func limitedWidgetRowsKeepEveryProviderAndDropFromTheLargest() {
+    let overview = widgetRowsOverview([.openAI, .openAI, .openAI, .anthropic, .anthropic, .google, .grok])
+    let rows = overview.widgetRows(maximumCount: 6)
+    #expect(rows.map(\.metadata.provider) == [.openAI, .openAI, .anthropic, .anthropic, .google, .grok])
+    let pickIDs = overview.widgetPicks.compactMap(\.account).map(\.id)
+    #expect(pickIDs.allSatisfy { id in rows.contains { $0.id == id } })
+}
+
+@Test func pausedProviderDoesNotTakeAWidgetRowFromAnActiveAccount() {
+    let overview = widgetRowsOverview([.openAI, .openAI, .grok], paused: [2])
+    #expect(overview.widgetRows(maximumCount: 2).map(\.metadata.provider) == [.openAI, .openAI])
+}

@@ -1659,7 +1659,8 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     @Published private(set) var usageCreditExpiries: [Provider: Date] = [:]
     /// Shown under the account whose Use last mark was just moved to it.
     @Published private(set) var agentUseNotice: (accountID: String, text: String)?
-    @Published private(set) var widgetPreferences: WidgetDisplayPreferences = .defaultPreferences
+    @Published private var savedWidgetPreferences: WidgetDisplayPreferences = .defaultPreferences
+    var widgetPreferences: WidgetDisplayPreferences { savedWidgetPreferences.includingGrokWeeklyOption(for: accounts) }
     @Published private(set) var backgroundRefreshSettings: BackgroundRefreshSettings = .defaultSettings
     @Published private(set) var isRemovingAccount = false
     @Published private(set) var backgroundRefreshRegistrationDiagnostic: RefreshAgentRegistrationDiagnostic?
@@ -2064,7 +2065,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
         loadedMissingUsagePaths.subtract(recentlyVerifiedPromptCacheUsagePaths)
         missingPromptCacheUsagePaths = loadedMissingUsagePaths
 
-        widgetPreferences = widgetPreferenceStores.load()
+        savedWidgetPreferences = widgetPreferenceStores.load()
         backgroundRefreshSettings = backgroundRefreshSettingsStore.load()
         reloadBackgroundRefreshRegistrationDiagnostic()
         limitWarningSettings = limitWarningSettingsStore.load()
@@ -2574,7 +2575,7 @@ final class SettingsPaneModel: NSObject, ObservableObject {
     private func saveWidgetPreferences(_ updated: WidgetDisplayPreferences) {
         do {
             try widgetPreferenceStores.save(updated)
-            widgetPreferences = updated
+            savedWidgetPreferences = updated
             reloadContextPanelWidgetTimeline()
         } catch {
             errorMessage = error.localizedDescription
@@ -5674,7 +5675,8 @@ final class ContextPanelAppModel: ObservableObject {
     private var configuredPublisherID: String?
     /// Usage-credit expiry days entered in Settings (#1099); a provider-reported date wins over these.
     @Published private(set) var enteredUsageCreditExpiries: [Provider: Date] = [:]
-    @Published private(set) var widgetPreferences: WidgetDisplayPreferences = .defaultPreferences
+    @Published private var savedWidgetPreferences: WidgetDisplayPreferences = .defaultPreferences
+    var widgetPreferences: WidgetDisplayPreferences { savedWidgetPreferences.includingGrokWeeklyOption(for: configuredAccounts) }
     @Published private(set) var fastModeForecastSettings: FastModeForecastSettings = .defaultSettings
     @Published private(set) var observedBurnRates: [String: ObservedBurnRate] = [:]
     @Published private(set) var accountBurnRates: [String: [String: ObservedBurnRate]] = [:]
@@ -5917,7 +5919,7 @@ final class ContextPanelAppModel: ObservableObject {
         model.launchEvidence = snapshot.launchEvidence
         model.storeStatus = snapshot.status
         model.historyCount = historyCount
-        model.widgetPreferences = preferences
+        model.savedWidgetPreferences = preferences
         model.fastModeForecastSettings = snapshot.fastModeForecastSettings
         model.observedBurnRates = snapshot.observedBurnRates
         model.accountBurnRates = snapshot.accountBurnRates ?? [:]
@@ -5935,7 +5937,7 @@ final class ContextPanelAppModel: ObservableObject {
 
     func loadSnapshot(reloadWidgetTimelines: Bool = true) {
         fastModeForecastSettings = forecastSettingsStore.load()
-        widgetPreferences = widgetPreferencesStore.load()
+        savedWidgetPreferences = widgetPreferencesStore.load()
         let configuration = refreshService.loadConfiguredAccounts().document
         configuredAccounts = configuration.accounts
         configuredPublisherID = configuration.publisherID

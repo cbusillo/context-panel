@@ -71,3 +71,13 @@ import Testing
         onMove: { _, _ in }
     )
 }
+
+@Test func macMainLimitsOfferGrokForConfiguredAccountsAndKeepHiddenChoice() throws {
+    let grok = LocalProviderAccountConfiguration(id: "grok", provider: .grok, connectorKind: .grokWeeklyUsage, displayName: "Grok")
+    let saved = WidgetDisplayPreferences.defaultPreferences
+    #expect(saved.includingGrokWeeklyOption(for: []) == saved)
+    var offered = saved.includingGrokWeeklyOption(for: [grok])
+    #expect(try #require(offered.mainLimits.first { $0.provider == .grok }).isVisible)
+    offered.setMainLimit(provider: .grok, window: .weekly, isVisible: false)
+    #expect(offered.includingGrokWeeklyOption(for: [grok]) == offered)
+}
