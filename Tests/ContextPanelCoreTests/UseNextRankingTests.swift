@@ -422,7 +422,10 @@ private extension UseNextRanking {
     let availableAtRunOut = UsageCreditCapacity(available: true, runwayHours: nil,
         expiresAt: rankNow.addingTimeInterval(60 * hour), observedAt: rankNow)
     let uncertain = ranking([account], evidence: UseNextEvidence(credits: [account.id: availableAtRunOut]))
-    #expect(uncertain.forecast?.coverage == nil)
+    let coverage = try #require(uncertain.forecast?.coverage)
+    #expect(coverage.thenCredits == true)
+    #expect(coverage.natural.until == rankNow.addingTimeInterval(50 * hour))
+    #expect(!coverage.natural.runsOutBeforeRefill)
     var expired = capacity
     expired = UsageCreditCapacity(available: true, runwayHours: 50, expiresAt: rankNow.addingTimeInterval(-1),
         observedAt: rankNow)
@@ -943,6 +946,28 @@ func receiptCountsCannotChangeTheUseLastCushion(_ count: Int) throws {
     #expect(points >= 1 && room.line.contains("\(Int(points))"))
     let plain = try #require(overview([account]).providerRooms(now: rankNow).first)
     #expect(plain.state != .unknown && plain.unknownReason == nil)
+}
+
+// #1311: plan quota's end is known even when the credits after it aren't measured.
+@Test func unmeasuredCreditsKeepThePlanQuotaRunOutOnEverySurface() throws {
+    let account = Fixture(name: "credited", weeklyUsed: 50, resetHours: 100, burn: 1)
+    let credits = UseNextEvidence(credits: [account.id: UsageCreditCapacity(available: true, runwayHours: nil,
+        expiresAt: rankNow.addingTimeInterval(200 * hour), observedAt: rankNow)])
+    let view = overview([account], evidence: credits)
+    let runOut = rankNow.addingTimeInterval(50 * hour)
+    let outlook = AccountTerms.coverageOutlook(view.paceForecast(provider: .openAI), now: rankNow)
+    #expect(outlook.compact.contains(AccountPaceText.approximately(runOut, now: rankNow)) && outlook.compact.contains("credits"))
+    #expect(outlook.tone == .secondary)
+    #expect(view.providersRunningShort.isEmpty)
+    for compact in [true, false] {
+        let headline = view.providerHeadline(compact: compact)
+        #expect(headline.contains("credits") && !headline.localizedCaseInsensitiveContains("unknown"))
+    }
+    let room = try #require(view.providerRooms(now: rankNow).first)
+    #expect(room.state == .unknown && room.runsOutAt == nil)
+    #expect(room.line.contains(ContextPanelDateFormatting.accountReset(runOut, compact: true)))
+    // The same account without credits is a real run-out.
+    #expect(overview([account]).providersRunningShort == [.openAI])
 }
 
 @Test func quotaNoteSignatureMovesOnlyWithAStateChangeAndItsBriefStandsAlone() throws {

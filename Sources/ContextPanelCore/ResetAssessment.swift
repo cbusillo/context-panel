@@ -100,6 +100,9 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
 
     public let natural: Runway
     public let withBankedResets: Runway?
+    /// True when usage credits take over at `natural.until` for a time that isn't measured yet.
+    /// Optional so forecasts saved by older versions still decode.
+    public let thenCredits: Bool?
 
     init?(plans: [SpendPlan], pace: Double, now: Date) {
         guard pace.isFinite, pace >= 0 else { return nil }
@@ -111,8 +114,15 @@ public struct ProviderCoverage: Codable, Equatable, Sendable {
                 return plan.creditPoints == nil && (credits.expiresAt ?? .distantFuture) > base.until
             }
             return plan.row.spendsUsageCredits
-        }) { return nil }
+        }) {
+            // Plan quota still lasts this long; it isn't a run-out because credits may carry the work.
+            natural = Runway(until: base.until, reachesLookahead: false, runsOutBeforeRefill: false)
+            withBankedResets = nil
+            thenCredits = true
+            return
+        }
         natural = base
+        thenCredits = nil
         if !natural.reachesLookahead && lanes.contains(where: { !$0.bankedExpiries.isEmpty }) {
             let extended = Self.walk(lanes, pace: pace, now: now, applyingBankedResets: true)
             withBankedResets = extended.until > natural.until ? extended : nil

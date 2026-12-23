@@ -18,7 +18,8 @@ wording and account charts live in `Sources/ContextPanelCore`.
 - **One sentence first.** The headline names a provider projected to run out
   before its next refill, such as "Claude runs out early." Other providers'
   spare capacity does not cover Claude. Coverage stays unknown when the reading
-  or pace is missing.
+  or pace is missing. When usage credits of unmeasured length follow plan
+  quota, say when plan quota ends and that credits follow, in the neutral color.
 - **Coverage per provider.** Show how long quota lasts at the measured pace
   through staggered refills, and how many quota points refill unused. The
   outlook checks up to four weeks, and says "at least" if they are all covered.

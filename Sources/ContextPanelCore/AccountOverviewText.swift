@@ -33,8 +33,16 @@ public extension AccountOverview {
         if assessed.isEmpty { return "Coverage unknown." }
         if assessed.count < providers.count { return compact ? "Some coverage unknown." : "No early run-outs in measured coverage." }
         let spare = providerRooms(now: rankedAt).filter { $0.state == .spare }.map(\.provider.accountDisplayName)
+        if spare.isEmpty, let provider = Provider.allCases.first(where: { providers.contains($0) && needsCreditsBeforeRefill($0) }) {
+            return provider.accountDisplayName + (compact ? " may need credits." : " may need usage credits before its refill.")
+        }
         guard !spare.isEmpty else { return compact ? "Covered to refill." : "Providers are covered to their next refill." }
         return (compact ? "Room on " : "Spare quota on ") + ListFormatter.localizedString(byJoining: spare) + "."
+    }
+
+    private func needsCreditsBeforeRefill(_ provider: Provider) -> Bool {
+        guard let forecast = paceForecast(provider: provider), let coverage = forecast.coverage, coverage.thenCredits == true else { return false }
+        return forecast.nextRefillAt.map { coverage.natural.until < $0 } ?? true
     }
 }
 
@@ -42,6 +50,11 @@ public extension AccountTerms {
     static func coverageOutlook(_ forecast: ProviderPaceForecast?, now: Date) -> (line: String, compact: String, banked: String?, tone: AccountColorToken) {
         guard let forecast, let coverage = forecast.coverage else { return ("Coverage unknown", "Coverage unknown", nil, .secondary) }
         let natural = coverage.natural
+        if coverage.thenCredits == true {
+            guard natural.until > now else { return ("On usage credits; how long they last isn't measured yet", "On credits", nil, .secondary) }
+            let until = "Covered to " + AccountPaceText.approximately(natural.until, now: now) + ", then "
+            return (until + "usage credits for a time that isn't measured yet", until + "credits", nil, .secondary)
+        }
         let points = Int(forecast.refillsUnused.rounded())
         let spare = points == 0 ? "No quota refills unused" : "~\(points) quota point\(points == 1 ? "" : "s") refill unused"
         let line = runway(natural, now: now) + " · " + spare
