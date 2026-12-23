@@ -45,7 +45,9 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
         roomExpiresAt = forecast?.roomExpiresAt
         nextRefillAt = forecast?.nextRefillAt
         self.bankedResetExpiresAt = bankedResetExpiresAt
-        let natural = forecast?.coverage?.natural
+        let coverage = forecast?.coverage
+        // Credits of unmeasured length follow, so the outlook past plan quota stays unknown.
+        let natural = coverage?.thenCredits == true ? nil : coverage?.natural
         runsOutAt = natural?.runsOutBeforeRefill == true ? natural?.until : nil
         state = if natural == nil { .unknown }
             else if natural?.runsOutBeforeRefill == true { .short }
@@ -58,7 +60,9 @@ public struct ProviderRoom: Encodable, Equatable, Sendable {
         // A measured pace still says what happens before the next refill, even when the longer outlook is unknown.
         var nearTerm: String?
         if state == .unknown, let forecast, forecast.paceMeasured {
-            if forecast.runsOutBeforeRefill {
+            if coverage?.thenCredits == true, let until = coverage?.natural.until, until < forecast.nextRefillAt ?? .distantPast {
+                nearTerm = "At the current pace plan quota lasts until about \(Self.when(until)), then usage credits take over."
+            } else if forecast.runsOutBeforeRefill {
                 nearTerm = "At the current pace it runs out before its \(Self.when(forecast.nextRefillAt)) refill."
             } else if let points, points >= 1 {
                 nearTerm = "At the current pace about \(Int(points)) points go unused at its \(Self.when(forecast.roomExpiresAt ?? forecast.nextRefillAt)) refill."
