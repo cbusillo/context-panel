@@ -248,17 +248,19 @@ public struct ResetAssessment: Encodable, Equatable, Sendable {
     public private(set) var detail: String
     private let claudeSpendRate: Double?
 
+    /// Names the provider because one email can label accounts at several providers.
+    private var resetName: String { "\(label)'s \(provider.accountDisplayName) reset" }
     /// The one plain line shown when applying is clearly worth it; nothing otherwise.
-    public var prompt: String? { recommended ? "Apply \(label)'s reset now" : nil }
+    public var prompt: String? { recommended ? "Apply \(resetName) now" : nil }
     /// The actual redemption deadline, even when the account still has quota to use.
     public var expiryReminder: String? {
         guard warningActive, !recommended, !waitingForEarlierReset, !unrecognizedKind, let expiresAt else { return nil }
-        return "\(label)'s reset expires \(ContextPanelDateFormatting.resetDeadline(expiresAt))."
+        return "\(resetName) expires \(ContextPanelDateFormatting.resetDeadline(expiresAt))."
     }
 
     public var useFirstPrompt: String? {
         guard canUseBeforeExpiry, let expiryReminder else { return nil }
-        return "\(expiryReminder) Use \(label) to qualify for the reset."
+        return "\(expiryReminder) Use this account to qualify for the reset."
     }
     public var noticeLine: String? { prompt ?? useFirstPrompt ?? expiryReminder }
     private let warningActive: Bool
