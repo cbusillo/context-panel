@@ -1315,6 +1315,8 @@ func agentSnapshotAndPanelShareProviderResetPrompts(_ provider: Provider) throws
         #expect(snapshot.resetPrompts.map(\.accountID) == panelPrompts.map(\.accountID))
         #expect(snapshot.resetPrompts.map(\.line) == panelPrompts.compactMap(\.noticeLine))
         #expect(snapshot.resetPrompts.map(\.accountID) == (expectsNotice ? [second.id] : []))
+        // Agents relay the line alone, and one email can label accounts at several providers.
+        #expect(snapshot.resetPrompts.allSatisfy { $0.line.contains(provider.accountDisplayName) })
     }
 }
 
